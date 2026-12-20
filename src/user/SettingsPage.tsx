@@ -136,16 +136,43 @@ export default function SettingsPage() {
     }
   };
 
+  useEffect(() => {
+    if (!authUser) return;
+    const url = new URL(window.location.href);
+    const state = url.searchParams.get("kickState");
+    if (!state) return;
+    const browserSecret = sessionStorage.getItem("lynq_kick_browser");
+    sessionStorage.removeItem("lynq_kick_browser");
+    url.searchParams.delete("kickState");
+    window.history.replaceState(window.history.state, "", url.toString());
+    if (!browserSecret) {
+      setKickMessage("Kick connection expired. Please try again.");
+      return;
+    }
+    setKickConnecting(true);
+    apiClient.post("/api/kick/finish", { state, browserSecret })
+      .then(() => setKickMessage("Kick account connected successfully."))
+      .catch(() => setKickMessage("Could not complete Kick connection. Please try again."))
+      .finally(() => setKickConnecting(false));
+  }, [authUser]);
+
   // CONNECT KICK
   const connectKick = async () => {
     try {
       setKickConnecting(true);
       setKickMessage("");
 
-      const response = await apiClient.post("/api/kick/connect");
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const browserSecret = btoa(String.fromCharCode(...bytes))
+        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      sessionStorage.setItem("lynq_kick_browser", browserSecret);
+      const response = await apiClient.post("/api/kick/connect", {
+        browserSecret,
+        returnUrl: window.location.href,
+      });
       const url = new URL(response.data.authorizationUrl);
 
-      if (url.origin !== "https://id.kick.com") {
+      if (url.origin !== "https://dating-backend-clean.onrender.com" || url.pathname !== "/api/kick/start") {
         throw new Error("Invalid Kick authorization URL.");
       }
 
