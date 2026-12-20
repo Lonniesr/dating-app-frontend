@@ -14,14 +14,17 @@ export default function SettingsPage() {
   const [ghostMode, setGhostMode] = useState(false);
   const [savingGhostMode, setSavingGhostMode] = useState(false);
   const [ghostModeMessage, setGhostModeMessage] = useState("");
-
   const [savingNotifications, setSavingNotifications] = useState(false);
   const [loading, setLoading] = useState(true);
 
-const [currentPassword, setCurrentPassword] = useState("");
-const [newPassword, setNewPassword] = useState("");
-const [confirmPassword, setConfirmPassword] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordMessage, setPasswordMessage] = useState("");
+
+  // KICK LIVE
+  const [kickConnecting, setKickConnecting] = useState(false);
+  const [kickMessage, setKickMessage] = useState("");
 
   useEffect(() => {
     if (!authUser) return;
@@ -57,39 +60,38 @@ const [confirmPassword, setConfirmPassword] = useState("");
   };
 
   const changePassword = async () => {
-  if (!currentPassword || !newPassword || !confirmPassword) {
-    setPasswordMessage("Please complete all password fields.");
-    return;
-  }
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setPasswordMessage("Please complete all password fields.");
+      return;
+    }
 
-  if (newPassword !== confirmPassword) {
-    setPasswordMessage("New passwords do not match.");
-    return;
-  }
+    if (newPassword !== confirmPassword) {
+      setPasswordMessage("New passwords do not match.");
+      return;
+    }
 
-  if (newPassword.length < 6) {
-    setPasswordMessage("Password must be at least 6 characters.");
-    return;
-  }
+    if (newPassword.length < 6) {
+      setPasswordMessage("Password must be at least 6 characters.");
+      return;
+    }
 
-  try {
-    await apiClient.post("/api/settings/password", {
-  currentPassword,
-  newPassword,
-});
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
+    try {
+      await apiClient.post("/api/settings/password", {
+        currentPassword,
+        newPassword,
+      });
 
-    setPasswordMessage("Password updated successfully.");
-  } catch (err: any) {
-    console.error(err);
-
-    setPasswordMessage(
-      err?.response?.data?.error || "Password update failed."
-    );
-  }
-};
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordMessage("Password updated successfully.");
+    } catch (err: any) {
+      console.error(err);
+      setPasswordMessage(
+        err?.response?.data?.error || "Password update failed."
+      );
+    }
+  };
 
   const saveNotifications = async () => {
     try {
@@ -100,7 +102,6 @@ const [confirmPassword, setConfirmPassword] = useState("");
         matchNotifications,
         marketingNotifications,
       });
-
     } catch (err) {
       console.error("Failed to update notifications", err);
     } finally {
@@ -118,6 +119,7 @@ const [confirmPassword, setConfirmPassword] = useState("");
       });
 
       setGhostMode(enabled);
+
       setGhostModeMessage(
         enabled
           ? "Ghost Mode is on. Your profile is hidden from other Discover users."
@@ -125,11 +127,32 @@ const [confirmPassword, setConfirmPassword] = useState("");
       );
     } catch (err: any) {
       console.error("Failed to update Ghost Mode", err);
+
       setGhostModeMessage(
         err?.response?.data?.error || "Could not update Ghost Mode."
       );
     } finally {
       setSavingGhostMode(false);
+    }
+  };
+
+  // CONNECT KICK
+  const connectKick = async () => {
+    try {
+      setKickConnecting(true);
+      setKickMessage("");
+
+      const response = await apiClient.post("/api/kick/connect");
+      const url = new URL(response.data.authorizationUrl);
+
+      if (url.origin !== "https://id.kick.com") {
+        throw new Error("Invalid Kick authorization URL.");
+      }
+
+      window.location.assign(url.toString());
+    } catch {
+      setKickMessage("Could not connect Kick. Please try again.");
+      setKickConnecting(false);
     }
   };
 
@@ -139,12 +162,10 @@ const [confirmPassword, setConfirmPassword] = useState("");
 
   return (
     <div className="p-6 text-white max-w-xl mx-auto pb-28">
-
       <h1 className="text-2xl font-bold mb-6">Settings</h1>
 
       <div className="space-y-6">
-
-        {/* 🔹 ACCOUNT ACTIONS */}
+        {/* ACCOUNT ACTIONS */}
         <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3">
           <h2 className="font-semibold">Account</h2>
 
@@ -163,13 +184,31 @@ const [confirmPassword, setConfirmPassword] = useState("");
               Get Verified
             </button>
           )}
+
+          {/* KICK LIVE */}
+          {authUser?.verified && (
+            <button
+              onClick={connectKick}
+              disabled={kickConnecting}
+              className="w-full py-3 bg-green-600 hover:bg-green-700 rounded-lg disabled:opacity-50"
+            >
+              {kickConnecting ? "Connecting..." : "Connect Kick"}
+            </button>
+          )}
+
+          {kickMessage && (
+            <p className="text-sm text-white/70" role="status">
+              {kickMessage}
+            </p>
+          )}
         </div>
 
-        {/* 🔹 GHOST MODE */}
+        {/* GHOST MODE */}
         <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3">
           <div className="flex justify-between items-start gap-4">
             <div>
               <h2 className="font-semibold">Ghost Mode</h2>
+
               <p className="text-sm text-white/70 mt-1">
                 Hide your profile from other people in Discover. People you swipe
                 on or message can still see your profile.
@@ -178,6 +217,7 @@ const [confirmPassword, setConfirmPassword] = useState("");
 
             <label className="flex items-center gap-2 shrink-0">
               <span className="text-sm">{ghostMode ? "On" : "Off"}</span>
+
               <input
                 type="checkbox"
                 checked={ghostMode}
@@ -202,7 +242,7 @@ const [confirmPassword, setConfirmPassword] = useState("");
           )}
         </div>
 
-        {/* 🔹 NOTIFICATIONS */}
+        {/* NOTIFICATIONS */}
         <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3">
           <h2 className="font-semibold">Notifications</h2>
 
@@ -241,33 +281,33 @@ const [confirmPassword, setConfirmPassword] = useState("");
           </button>
         </div>
 
-        {/* 🔹 PASSWORD */}
+        {/* PASSWORD */}
         <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3">
           <h2 className="font-semibold">Change Password</h2>
 
           <input
-  type="password"
-  placeholder="Current password"
-  value={currentPassword}
-  onChange={(e) => setCurrentPassword(e.target.value)}
-  className="w-full p-3 rounded bg-black/40"
-/>
+            type="password"
+            placeholder="Current password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            className="w-full p-3 rounded bg-black/40"
+          />
 
-<input
-  type="password"
-  placeholder="New password"
-  value={newPassword}
-  onChange={(e) => setNewPassword(e.target.value)}
-  className="w-full p-3 rounded bg-black/40"
-/>
+          <input
+            type="password"
+            placeholder="New password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="w-full p-3 rounded bg-black/40"
+          />
 
-<input
-  type="password"
-  placeholder="Confirm new password"
-  value={confirmPassword}
-  onChange={(e) => setConfirmPassword(e.target.value)}
-  className="w-full p-3 rounded bg-black/40"
-/>
+          <input
+            type="password"
+            placeholder="Confirm new password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            className="w-full p-3 rounded bg-black/40"
+          />
 
           <button
             onClick={changePassword}
@@ -281,7 +321,7 @@ const [confirmPassword, setConfirmPassword] = useState("");
           )}
         </div>
 
-        {/* 🔹 LOGOUT */}
+        {/* LOGOUT */}
         <button
           onClick={handleLogout}
           className="w-full px-4 py-3 bg-red-600 hover:bg-red-700 rounded-lg font-semibold"
@@ -289,11 +329,9 @@ const [confirmPassword, setConfirmPassword] = useState("");
           Logout
         </button>
 
-        {/* 🔥 DELETE ACCOUNT */}
+        {/* DELETE ACCOUNT */}
         <DeleteAccountSection />
-
       </div>
-
     </div>
   );
 }
