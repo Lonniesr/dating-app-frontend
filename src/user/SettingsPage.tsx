@@ -24,6 +24,7 @@ export default function SettingsPage() {
 
     // KICK LIVE
   const [kickConnecting, setKickConnecting] = useState(false);
+  const [kickDisconnecting, setKickDisconnecting] = useState(false);
   const [kickMessage, setKickMessage] = useState("");
   const [kickLoading, setKickLoading] = useState(true);
 
@@ -226,6 +227,44 @@ export default function SettingsPage() {
     }
   };
 
+// DISCONNECT KICK
+const disconnectKick = async () => {
+  if (kickDisconnecting) return;
+
+  const confirmed = window.confirm(
+    "Are you sure you want to disconnect your Kick account from LynQ?"
+  );
+
+  if (!confirmed) return;
+
+  try {
+    setKickDisconnecting(true);
+    setKickMessage("");
+
+    const response = await apiClient.post(
+      "/api/kick/disconnect"
+    );
+
+    setKickMessage(
+      response.data?.message ||
+      "Kick account disconnected successfully."
+    );
+
+    await loadKickStatus();
+
+  } catch (err: any) {
+    setKickMessage(
+      err?.response?.data?.error ||
+      "Could not disconnect Kick. Please try again."
+    );
+
+    await loadKickStatus();
+
+  } finally {
+    setKickDisconnecting(false);
+  }
+};
+
   if (loading) {
     return <div className="p-6 text-white">Loading settings…</div>;
   }
@@ -263,12 +302,14 @@ export default function SettingsPage() {
               Connect your Kick account to LynQ.
             </p>
 
-            {kickLoading || kickConnecting ? (
-              <p className="text-sm text-white/60">
-                {kickConnecting
-                  ? "Connecting to Kick..."
-                  : "Checking Kick connection..."}
-              </p>
+            {kickLoading || kickConnecting || kickDisconnecting ? (
+  <p className="text-sm text-white/60">
+    {kickDisconnecting
+      ? "Disconnecting from Kick..."
+      : kickConnecting
+        ? "Connecting to Kick..."
+        : "Checking Kick connection..."}
+  </p>
             ) : !kickStatus ? (
               <button
                 onClick={loadKickStatus}
@@ -307,11 +348,21 @@ export default function SettingsPage() {
                   </p>
                 )}
 
-                <button
+                                <button
                   onClick={loadKickStatus}
                   className="w-full py-2 bg-white/10 hover:bg-white/20 rounded-lg"
                 >
                   Refresh Status
+                </button>
+
+                <button
+                  onClick={disconnectKick}
+                  disabled={kickDisconnecting}
+                  className="w-full py-2 bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-50"
+                >
+                  {kickDisconnecting
+                    ? "Disconnecting..."
+                    : "Disconnect Kick"}
                 </button>
               </div>
             ) : kickStatus.eligible ? (
