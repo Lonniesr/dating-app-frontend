@@ -71,6 +71,7 @@ export default function DiscoverFeed() {
 
   const [selectedUser, setSelectedUser] = useState<string | null>(null);
   const [profileData, setProfileData] = useState<any | null>(null);
+  const [showKickPlayer, setShowKickPlayer] = useState(false);
 
   const [location, setLocation] = useState<{ lat: number; lon: number } | null>(null);
 
@@ -169,6 +170,23 @@ console.log(
 }, 160);
   }
 
+/* =========================
+   PROFILE STATUS
+========================= */
+
+const profileKickLive = Boolean(
+  profileData?.verified &&
+  profileData?.kickIsLive &&
+  profileData?.kickChannelSlug
+);
+
+const profileIsOnline = Boolean(
+  profileData?.lastActiveAt &&
+  Date.now() -
+    new Date(profileData.lastActiveAt).getTime() <
+    120000
+);
+
   async function openProfile(userId: string) {
     try {
       const res = await apiClient.get(`/api/profile/${userId}`);
@@ -179,10 +197,90 @@ console.log(
     }
   }
 
+  /* =========================
+   AUTOMATIC PROFILE STATUS
+========================= */
+
+useEffect(() => {
+  if (!selectedUser) return;
+
+  let cancelled = false;
+  let loading = false;
+
+  const refreshProfileStatus = async () => {
+    if (loading) return;
+
+    loading = true;
+
+    try {
+      const res = await apiClient.get(
+        `/api/profile/${selectedUser}`
+      );
+
+      if (cancelled) return;
+
+      setProfileData((previous: any) => {
+        if (!previous || previous.id !== selectedUser) {
+          return previous;
+        }
+
+        return {
+          ...previous,
+          verified: res.data.verified,
+          lastActiveAt: res.data.lastActiveAt,
+          kickIsLive: res.data.kickIsLive,
+          kickChannelSlug: res.data.kickChannelSlug,
+          kickStreamTitle: res.data.kickStreamTitle,
+          kickStreamStartedAt: res.data.kickStreamStartedAt,
+        };
+      });
+
+      if (!res.data.kickIsLive || !res.data.verified) {
+        setShowKickPlayer(false);
+      }
+
+    } catch (err: any) {
+      if (cancelled) return;
+
+      setShowKickPlayer(false);
+
+      if ([401, 403, 404].includes(err?.response?.status)) {
+        setSelectedUser(null);
+        setProfileData(null);
+      } else {
+        setProfileData((previous: any) =>
+          previous
+            ? {
+                ...previous,
+                kickIsLive: false,
+                kickChannelSlug: null,
+                kickStreamTitle: null,
+                kickStreamStartedAt: null,
+              }
+            : null
+        );
+      }
+    } finally {
+      loading = false;
+    }
+  };
+
+  const interval = window.setInterval(
+    refreshProfileStatus,
+    30000
+  );
+
+  return () => {
+    cancelled = true;
+    window.clearInterval(interval);
+  };
+}, [selectedUser]);
+
   function closeProfile() {
-    setSelectedUser(null);
-    setProfileData(null);
-  }
+  setShowKickPlayer(false);
+  setSelectedUser(null);
+  setProfileData(null);
+}
 
   if (isLoading) {
     return (
@@ -328,11 +426,61 @@ console.log(
 
             <div className="px-4 mb-6">
 
-              <h2 className="text-2xl font-bold">
-                {profileData.username || profileData.name}
-                {profileData.age && `, ${profileData.age}`}
-              </h2>
+              <div className="flex items-center flex-wrap gap-2">
+  <h2 className="text-2xl font-bold">
+    {profileData.username || profileData.name}
+    {profileData.age && `, ${profileData.age}`}
+  </h2>
 
+  {profileData.verified && (
+    <span
+      className="text-blue-400 text-lg"
+      title="Verified Member"
+    >
+      ✔
+    </span>
+  )}
+</div>
+
+{/* ONLINE STATUS */}
+<div className="flex items-center gap-2 mt-2">
+  <span
+    className={`w-2.5 h-2.5 rounded-full ${
+      profileIsOnline ? "bg-green-500" : "bg-gray-500"
+    }`}
+  />
+
+  <span
+    className={`text-xs ${
+      profileIsOnline ? "text-green-400" : "text-white/50"
+    }`}
+  >
+    {profileIsOnline ? "Online Now" : "Offline"}
+  </span>
+</div>
+
+{/* KICK LIVE STATUS */}
+{profileKickLive && (
+  <div className="mt-4 flex flex-wrap items-center gap-3">
+
+    <div className="flex items-center gap-2 bg-red-600/20 border border-red-500/50 px-3 py-1 rounded-full">
+      <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+
+      <span className="text-red-400 text-xs font-bold tracking-wide">
+        LIVE NOW
+      </span>
+    </div>
+
+    <button
+      type="button"
+      onClick={() => setShowKickPlayer((previous) => !previous)}
+      className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm font-semibold"
+    >
+      {showKickPlayer ? "Close Stream" : "▶ Watch Live"}
+    </button>
+
+  </div>
+)}
               {profileData.isAmbassador === true && (
                 <div className="mt-2">
                   <AmbassadorBadge />
@@ -352,6 +500,54 @@ console.log(
               )}
 
             </div>
+
+              {/* KICK LIVE PLAYER */}
+{profileKickLive && showKickPlayer && (
+  <div className="mx-4 mb-6 rounded-xl overflow-hidden bg-black border border-red-500/30">
+
+    <div className="flex items-center justify-between p-3">
+      <div>
+        <div className="flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+
+          <h3 className="text-red-400 font-bold text-sm">
+            LIVE ON KICK
+          </h3>
+        </div>
+
+        <p className="text-white/70 text-xs mt-1">
+          {profileData.kickStreamTitle || "Live Broadcast"}
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setShowKickPlayer(false)}
+        className="text-white/60 hover:text-white text-2xl"
+        aria-label="Close livestream"
+      >
+        ×
+      </button>
+    </div>
+
+    <div className="w-full aspect-video bg-black">
+      <iframe
+        src={`https://player.kick.com/${encodeURIComponent(
+          profileData.kickChannelSlug
+        )}?autoplay=true&muted=true`}
+        title="Kick Livestream"
+        className="w-full h-full border-0"
+        allow="autoplay; fullscreen"
+        allowFullScreen
+      />
+    </div>
+
+    <p className="text-center text-xs text-white/50 p-3">
+      Live streaming powered by Kick
+    </p>
+
+  </div>
+)}
 
             {Array.isArray(profileData.prompts) && profileData.prompts.length > 0 && (
 
