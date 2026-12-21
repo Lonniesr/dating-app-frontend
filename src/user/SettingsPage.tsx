@@ -22,9 +22,38 @@ export default function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordMessage, setPasswordMessage] = useState("");
 
-  // KICK LIVE
+    // KICK LIVE
   const [kickConnecting, setKickConnecting] = useState(false);
   const [kickMessage, setKickMessage] = useState("");
+  const [kickLoading, setKickLoading] = useState(true);
+
+  const [kickStatus, setKickStatus] = useState<{
+    connected: boolean;
+    eligible: boolean;
+    channelSlug: string | null;
+    isLive: boolean;
+  } | null>(null);
+
+  const loadKickStatus = async () => {
+    try {
+      setKickLoading(true);
+
+      const response = await apiClient.get("/api/kick/status");
+
+      setKickStatus(response.data);
+    } catch {
+      setKickStatus(null);
+      console.error("Failed to load Kick status");
+    } finally {
+      setKickLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!authUser) return;
+
+    void loadKickStatus();
+  }, [authUser]);
 
   useEffect(() => {
     if (!authUser) return;
@@ -151,8 +180,11 @@ export default function SettingsPage() {
     }
     setKickConnecting(true);
     apiClient.post("/api/kick/finish", { state, browserSecret })
-      .then(() => setKickMessage("Kick account connected successfully."))
-      .catch(() => setKickMessage("Could not complete Kick connection. Please try again."))
+.then(async () => {
+  setKickMessage("Kick account connected successfully.");
+  await loadKickStatus();
+})
+    .catch(() => setKickMessage("Could not complete Kick connection. Please try again."))
       .finally(() => setKickConnecting(false));
   }, [authUser]);
 
@@ -212,16 +244,79 @@ export default function SettingsPage() {
             </button>
           )}
 
-          {/* KICK LIVE */}
-          {authUser?.verified && (
-            <button
-              onClick={connectKick}
-              disabled={kickConnecting}
-              className="w-full py-3 bg-green-600 hover:bg-green-700 rounded-lg disabled:opacity-50"
-            >
-              {kickConnecting ? "Connecting..." : "Connect Kick"}
-            </button>
-          )}
+                    {/* KICK LIVE */}
+          <div className="border border-white/10 rounded-xl p-4 space-y-3">
+            <h2 className="font-semibold">Kick Live</h2>
+
+            <p className="text-sm text-white/70">
+              Connect your Kick account to LynQ.
+            </p>
+
+            {kickLoading || kickConnecting ? (
+              <p className="text-sm text-white/60">
+                {kickConnecting
+                  ? "Connecting to Kick..."
+                  : "Checking Kick connection..."}
+              </p>
+            ) : !kickStatus ? (
+              <button
+                onClick={loadKickStatus}
+                className="w-full py-3 bg-white/10 hover:bg-white/20 rounded-lg"
+              >
+                Retry Connection Status
+              </button>
+            ) : kickStatus.connected ? (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-green-500" />
+
+                  <span className="text-green-400 font-semibold">
+                    Kick Connected
+                  </span>
+                </div>
+
+                <p className="text-sm text-white/80">
+                  Channel: @{kickStatus.channelSlug}
+                </p>
+
+                {kickStatus.eligible ? (
+                  kickStatus.isLive ? (
+                    <div className="flex items-center gap-2 text-red-500 font-semibold">
+                      <span className="w-3 h-3 bg-red-500 rounded-full animate-pulse" />
+                      LIVE NOW
+                    </div>
+                  ) : (
+                    <p className="text-sm text-white/50">
+                      Currently offline
+                    </p>
+                  )
+                ) : (
+                  <p className="text-sm text-yellow-400">
+                    Live streaming access is restricted.
+                  </p>
+                )}
+
+                <button
+                  onClick={loadKickStatus}
+                  className="w-full py-2 bg-white/10 hover:bg-white/20 rounded-lg"
+                >
+                  Refresh Status
+                </button>
+              </div>
+            ) : kickStatus.eligible ? (
+              <button
+                onClick={connectKick}
+                disabled={kickConnecting}
+                className="w-full py-3 bg-green-600 hover:bg-green-700 rounded-lg disabled:opacity-50"
+              >
+                Connect Kick
+              </button>
+            ) : (
+              <p className="text-sm text-white/60">
+                Kick Live is available to eligible verified members.
+              </p>
+            )}
+          </div>
 
           {kickMessage && (
             <p className="text-sm text-white/70" role="status">
