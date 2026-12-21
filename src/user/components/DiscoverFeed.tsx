@@ -72,6 +72,10 @@ export default function DiscoverFeed() {
   const [selectedUser, setSelectedUser] = useState<string | null>(null);
   const [profileData, setProfileData] = useState<any | null>(null);
   const [showKickPlayer, setShowKickPlayer] = useState(false);
+  const [cardLiveStatus, setCardLiveStatus] = useState<{
+  userId: string;
+  isLive: boolean;
+} | null>(null);
 
   const [location, setLocation] = useState<{ lat: number; lon: number } | null>(null);
 
@@ -114,6 +118,63 @@ export default function DiscoverFeed() {
 
   const current = feed[0];
   const next = feed[1];
+
+  /* =========================
+   DISCOVER CARD LIVE STATUS
+========================= */
+
+const currentUserId = current?.id;
+
+const cardKickLive =
+  !!currentUserId &&
+  cardLiveStatus?.userId === currentUserId &&
+  cardLiveStatus?.isLive === true;
+
+useEffect(() => {
+  setCardLiveStatus(null);
+
+  if (!currentUserId) return;
+
+  let cancelled = false;
+  let loading = false;
+
+  const refreshCardLiveStatus = async () => {
+    if (loading) return;
+
+    loading = true;
+
+    try {
+      const res = await apiClient.get(
+        `/api/discover/live-status/${currentUserId}`
+      );
+
+      if (cancelled) return;
+
+      setCardLiveStatus({
+        userId: currentUserId,
+        isLive: res.data?.kickIsLive === true,
+      });
+    } catch {
+      if (!cancelled) {
+        setCardLiveStatus(null);
+      }
+    } finally {
+      loading = false;
+    }
+  };
+
+  refreshCardLiveStatus();
+
+  const interval = window.setInterval(
+    refreshCardLiveStatus,
+    30000
+  );
+
+  return () => {
+    cancelled = true;
+    window.clearInterval(interval);
+  };
+}, [currentUserId]);
 
   const photo = getProfilePhoto(current?.photos);
   const nextPhoto = getProfilePhoto(next?.photos);
@@ -339,6 +400,23 @@ useEffect(() => {
 
           <img src={photo} className="w-full h-full object-cover" />
           
+          {/* KICK LIVE BADGE */}
+{cardKickLive && (
+  <button
+    type="button"
+    onPointerDown={(e) => e.stopPropagation()}
+    onClick={(e) => {
+      e.stopPropagation();
+      openProfile(current.id);
+    }}
+    className="absolute top-14 left-4 z-20 flex items-center gap-2 bg-red-600 text-white px-3 py-1.5 rounded-full text-xs font-bold shadow-lg"
+    aria-label="View live member profile"
+  >
+    <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse" />
+    LIVE NOW
+  </button>
+)}
+
           <motion.div
             style={{ opacity: likeOpacity }}
             className="absolute top-6 left-6 text-green-400 text-3xl font-bold"
