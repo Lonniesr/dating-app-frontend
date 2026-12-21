@@ -50,10 +50,21 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
-    if (!authUser) return;
+  if (!authUser) return;
 
-    void loadKickStatus();
-  }, [authUser]);
+  void loadKickStatus();
+
+  const interval = window.setInterval(async () => {
+    try {
+      const response = await apiClient.get("/api/kick/status");
+      setKickStatus(response.data);
+    } catch {
+      console.error("Failed to refresh Kick status");
+    }
+  }, 30000);
+
+  return () => window.clearInterval(interval);
+}, [authUser]);
 
   useEffect(() => {
     if (!authUser) return;
