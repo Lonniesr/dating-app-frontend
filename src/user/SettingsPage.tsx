@@ -22,6 +22,25 @@ export default function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordMessage, setPasswordMessage] = useState("");
 
+  // BLOCKED MEMBERS
+  const [blockedMembers, setBlockedMembers] = useState<
+    {
+      id: string;
+      blockedId: string;
+      createdAt: string;
+      blocked: {
+        id: string;
+        username: string | null;
+      };
+    }[]
+  >([]);
+
+  const [blockedLoading, setBlockedLoading] = useState(true);
+  const [blockedMessage, setBlockedMessage] = useState("");
+  const [blockedError, setBlockedError] = useState(false);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
+
+
     // KICK LIVE
   const [kickConnecting, setKickConnecting] = useState(false);
   const [kickDisconnecting, setKickDisconnecting] = useState(false);
@@ -90,6 +109,78 @@ export default function SettingsPage() {
 
     loadGhostMode();
   }, [authUser]);
+
+
+  // LOAD BLOCKED MEMBERS
+  const loadBlockedMembers = async () => {
+    setBlockedLoading(true);
+    setBlockedError(false);
+    setBlockedMessage("");
+
+    try {
+      const response = await apiClient.get("/api/block");
+
+      setBlockedMembers(response.data);
+    } catch (err) {
+      console.error("Failed to load blocked members", err);
+      setBlockedError(true);
+      setBlockedMessage("Could not load blocked members.");
+    } finally {
+      setBlockedLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!authUser) return;
+
+    void loadBlockedMembers();
+  }, [authUser]);
+
+  // UNBLOCK MEMBER
+  const unblockMember = async (
+    targetId: string,
+    username: string | null
+  ) => {
+    if (unblockingId) return;
+
+    const memberName = username || "this member";
+
+    const confirmed = window.confirm(
+      `Are you sure you want to unblock ${memberName}?`
+    );
+
+    if (!confirmed) return;
+
+    setUnblockingId(targetId);
+    setBlockedMessage("");
+    setBlockedError(false);
+
+    try {
+      await apiClient.delete(
+        `/api/block/${encodeURIComponent(targetId)}`
+      );
+
+      setBlockedMembers((previous) =>
+        previous.filter(
+          (member) => member.blockedId !== targetId
+        )
+      );
+
+      setBlockedMessage(
+        `${memberName} has been unblocked.`
+      );
+    } catch (err) {
+      console.error("Failed to unblock member", err);
+      setBlockedError(true);
+      setBlockedMessage(
+        "Could not unblock this member. Please try again."
+      );
+    } finally {
+      setUnblockingId(null);
+    }
+  };
+
+
 
   const handleLogout = async () => {
     try {
@@ -425,6 +516,89 @@ const disconnectKick = async () => {
             </p>
           )}
         </div>
+
+
+        {/* BLOCKED MEMBERS */}
+        <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3">
+          <h2 className="font-semibold">
+            Blocked Members
+          </h2>
+
+          <p className="text-sm text-white/70">
+            Manage the members you have blocked on LynQ.
+          </p>
+
+          {blockedLoading ? (
+            <p className="text-sm text-white/60">
+              Loading blocked members...
+            </p>
+          ) : blockedError && blockedMembers.length === 0 ? (
+            <button
+              type="button"
+              onClick={loadBlockedMembers}
+              className="w-full py-2 bg-white/10 hover:bg-white/20 rounded-lg"
+            >
+              Retry
+            </button>
+          ) : blockedMembers.length === 0 ? (
+            <p className="text-sm text-white/50">
+              You have no blocked members.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {blockedMembers.map((member) => (
+                <div
+                  key={member.id}
+                  className="flex items-center justify-between gap-3 bg-black/20 border border-white/10 rounded-lg p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold truncate">
+                      {member.blocked?.username || "LynQ Member"}
+                    </p>
+
+                    <p className="text-xs text-white/50 mt-1">
+                      Blocked{" "}
+                      {new Date(
+                        member.createdAt
+                      ).toLocaleDateString()}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={unblockingId !== null}
+                    onClick={() =>
+                      unblockMember(
+                        member.blockedId,
+                        member.blocked?.username || null
+                      )
+                    }
+                    className="shrink-0 px-4 py-2 text-sm bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg disabled:opacity-50"
+                  >
+                    {unblockingId === member.blockedId
+                      ? "Unblocking..."
+                      : "Unblock"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {blockedMessage && (
+            <p
+              className={`text-sm ${
+                blockedError
+                  ? "text-red-400"
+                  : "text-green-400"
+              }`}
+              role="status"
+            >
+              {blockedMessage}
+            </p>
+          )}
+        </div>
+
+
 
         {/* NOTIFICATIONS */}
         <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3">
