@@ -72,6 +72,10 @@ export default function DiscoverFeed() {
   const [selectedUser, setSelectedUser] = useState<string | null>(null);
   const [profileData, setProfileData] = useState<any | null>(null);
   const [showKickPlayer, setShowKickPlayer] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [isBlocking, setIsBlocking] = useState(false);
+  const [blockedProfileIds, setBlockedProfileIds] = useState<string[]>([]);
+
   const [cardLiveStatus, setCardLiveStatus] = useState<{
   userId: string;
   isLive: boolean;
@@ -85,23 +89,33 @@ export default function DiscoverFeed() {
   const likeOpacity = useTransform(x, [0, 150], [0, 1]);
   const nopeOpacity = useTransform(x, [-150, 0], [1, 0]);
 
- useEffect(() => {
+ 
+useEffect(() => {
   if (!data?.length) return;
 
   setFeed((prev) => {
-    if (prev.length === 0) {
-      return data;
-    }
+    const blockedIds = new Set(blockedProfileIds);
 
-    const existingIds = new Set(prev.map((p) => p.id));
+    const allowedProfiles = data.filter(
+      (p) => !blockedIds.has(p.id)
+    );
 
-    const newProfiles = data.filter(
+    const existingProfiles = prev.filter(
+      (p) => !blockedIds.has(p.id)
+    );
+
+    const existingIds = new Set(
+      existingProfiles.map((p) => p.id)
+    );
+
+    const newProfiles = allowedProfiles.filter(
       (p) => !existingIds.has(p.id)
     );
 
-    return [...prev, ...newProfiles];
+    return [...existingProfiles, ...newProfiles];
   });
-}, [data]);
+}, [data, blockedProfileIds]);
+
 
   useEffect(() => {
     if (!navigator.geolocation) return;
@@ -305,10 +319,23 @@ useEffect(() => {
 
       setShowKickPlayer(false);
 
-      if ([401, 403, 404].includes(err?.response?.status)) {
-        setSelectedUser(null);
-        setProfileData(null);
-      } else {
+      
+if ([403, 404].includes(err?.response?.status)) {
+  setBlockedProfileIds((previous) =>
+    previous.includes(selectedUser)
+      ? previous
+      : [...previous, selectedUser]
+  );
+
+  setFeed((previous) =>
+    previous.filter((user) => user.id !== selectedUser)
+  );
+
+  closeProfile();
+} else if (err?.response?.status === 401) {
+  closeProfile();
+} else {
+
         setProfileData((previous: any) =>
           previous
             ? {
@@ -337,11 +364,68 @@ useEffect(() => {
   };
 }, [selectedUser]);
 
-  function closeProfile() {
+  
+function closeProfile() {
+  setShowProfileMenu(false);
   setShowKickPlayer(false);
   setSelectedUser(null);
   setProfileData(null);
 }
+
+async function handleBlockUser() {
+  if (!selectedUser || isBlocking) return;
+
+  const targetId = selectedUser;
+  const targetName =
+    profileData?.username ||
+    profileData?.name ||
+    "this member";
+
+  const confirmed = window.confirm(
+    `Block ${targetName}?\n\nYou will no longer be able to view each other's profiles, exchange messages, or access each other's livestreams through LynQ.`
+  );
+
+  if (!confirmed) return;
+
+  setIsBlocking(true);
+
+  try {
+    await apiClient.post("/api/block", {
+      targetId,
+    });
+
+    setBlockedProfileIds((previous) =>
+      previous.includes(targetId)
+        ? previous
+        : [...previous, targetId]
+    );
+
+    setFeed((previous) =>
+      previous.filter((user) => user.id !== targetId)
+    );
+
+    setCardLiveStatus(null);
+
+    closeProfile();
+
+    x.set(0);
+
+    window.alert(`${targetName} has been blocked.`);
+
+    if (hasNextPage) {
+      void fetchNextPage();
+    }
+  } catch (err) {
+    console.error("Failed to block user:", err);
+
+    window.alert(
+      "Unable to block this member. Please try again."
+    );
+  } finally {
+    setIsBlocking(false);
+  }
+}
+
 
   if (isLoading) {
     return (
@@ -493,12 +577,53 @@ useEffect(() => {
 
         <div className="fixed inset-0 bg-black/90 z-50 overflow-y-auto">
 
-          <button
-            onClick={closeProfile}
-            className="absolute top-6 right-6 text-white text-3xl"
-          >
-            ✕
-          </button>
+          
+<div className="absolute top-6 right-6 z-50 flex items-center gap-5">
+
+  <div className="relative">
+
+    <button
+      type="button"
+      disabled={isBlocking}
+      onClick={() =>
+        setShowProfileMenu((previous) => !previous)
+      }
+      className="text-white text-3xl leading-none"
+      aria-label="Profile options"
+      aria-expanded={showProfileMenu}
+    >
+      ⋮
+    </button>
+
+    {showProfileMenu && (
+      <div className="absolute right-0 mt-3 w-48 rounded-xl bg-zinc-900 border border-white/10 shadow-xl overflow-hidden">
+
+        <button
+          type="button"
+          disabled={isBlocking}
+          onClick={handleBlockUser}
+          className="w-full text-left px-4 py-3 text-sm font-semibold text-red-400 hover:bg-white/10 disabled:opacity-50"
+        >
+          {isBlocking ? "Blocking..." : "Block User"}
+        </button>
+
+      </div>
+    )}
+
+  </div>
+
+  <button
+    type="button"
+    disabled={isBlocking}
+    onClick={closeProfile}
+    className="text-white text-3xl"
+    aria-label="Close profile"
+  >
+    ✕
+  </button>
+
+</div>
+
 
           <div className="max-w-md mx-auto pt-16 pb-24 text-white">
 
