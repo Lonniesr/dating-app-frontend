@@ -1,17 +1,32 @@
+
 import { NavLink, useLocation } from "react-router-dom";
-import { MessageCircle, Users, Flame, User, Settings } from "lucide-react";
+import {
+  MessageCircle,
+  Users,
+  Flame,
+  User,
+  Settings,
+  Radio,
+} from "lucide-react";
 import { userNav } from "../nav/UserNavConfig";
 
-export default function MobileNav() {
+interface MobileNavProps {
+  liveCount?: number;
+}
+
+export default function MobileNav({
+  liveCount = 0,
+}: MobileNavProps) {
   const location = useLocation();
 
   const base =
-    "flex flex-col items-center justify-center flex-1 py-2 text-xs transition font-medium";
+    "flex flex-col items-center justify-center flex-1 min-w-0 py-2 text-xs transition font-medium";
 
   const inactive = "text-white/60";
   const active = "text-yellow-400";
 
-  const isActive = (path: string) => location.pathname.startsWith(path);
+  const isActive = (path: string) =>
+    location.pathname.startsWith(path);
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-40 md:hidden">
@@ -40,14 +55,50 @@ export default function MobileNav() {
           {userNav.messages.label}
         </NavLink>
 
-        {/* CENTER SWIPE BUTTON */}
-        <div className="absolute left-1/2 transform -translate-x-1/2 -top-6">
+        {/* CENTER NAVIGATION */}
+        <div className="relative w-20 shrink-0 h-full flex flex-col items-center">
 
+          {/* CENTER SWIPE BUTTON */}
+          <div className="absolute left-1/2 transform -translate-x-1/2 -top-6">
+
+            <NavLink
+              to={userNav.discover.path}
+              aria-label="Discover"
+              className="bg-yellow-500 text-black w-16 h-16 rounded-full flex items-center justify-center shadow-xl border border-yellow-300 hover:scale-110 transition"
+            >
+              <Flame size={32} />
+            </NavLink>
+
+          </div>
+
+          {/* LIVE NOW */}
           <NavLink
-            to={userNav.discover.path}
-            className="bg-yellow-500 text-black w-16 h-16 rounded-full flex items-center justify-center shadow-xl border border-yellow-300 hover:scale-110 transition"
+            to="/user/live-now"
+            className={`absolute bottom-0.5 flex items-center justify-center gap-1 px-1.5 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
+              isActive("/user/live-now")
+                ? "bg-red-500/20 text-red-400"
+                : "text-red-500 hover:bg-red-500/10"
+            }`}
           >
-            <Flame size={32} />
+            <Radio
+              size={12}
+              className={
+                liveCount > 0
+                  ? "animate-pulse"
+                  : ""
+              }
+            />
+
+            <span>Live Now</span>
+
+            {liveCount > 0 && (
+              <span
+                className="absolute -top-2 -right-1 bg-red-600 text-white text-[9px] font-bold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center"
+                aria-label={`${liveCount} live members`}
+              >
+                {liveCount > 99 ? "99+" : liveCount}
+              </span>
+            )}
           </NavLink>
 
         </div>

@@ -37,6 +37,7 @@ import ProfilePage from "./user/ProfilePage";
 import SettingsPage from "./user/SettingsPage";
 import MessagesPage from "./user/MessagesPage";
 import MatchesPage from "./user/MatchesPage";
+import LiveNowPage from "./user/LiveNowPage";F
 import EditProfilePage from "./user/EditProfilePage";
 import DiscoverFeed from "./user/components/DiscoverFeed";
 import LikesPage from "./user/LikesPage";
@@ -94,7 +95,7 @@ export default function App() {
           <Route path="messages/:id" element={<ChatPage />} />
 
           <Route path="matches" element={<MatchesPage />} />
-
+          <Route path="live-now" element={<LiveNowPage />} />
           {/* ✅ NEW ROUTE */}
           <Route path="verify-selfie" element={<SelfieVerificationPage />} />
 
