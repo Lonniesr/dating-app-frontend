@@ -31,6 +31,7 @@ export default function SettingsPage() {
       blocked: {
         id: string;
         username: string | null;
+         name: string | null;
       };
     }[]
   >([]);
@@ -553,7 +554,9 @@ const disconnectKick = async () => {
                 >
                   <div className="min-w-0">
                     <p className="font-semibold truncate">
-                      {member.blocked?.username || "LynQ Member"}
+                     {member.blocked?.username?.trim() ||
+                      member.blocked?.name?.trim() ||
+                      "LynQ Member"} 
                     </p>
 
                     <p className="text-xs text-white/50 mt-1">
