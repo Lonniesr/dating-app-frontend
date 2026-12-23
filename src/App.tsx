@@ -22,6 +22,7 @@ const AdminSystemStatusPage = lazy(() => import("./admin/pages/AdminSystemStatus
 const AdminIntegrationsPage = lazy(() => import("./admin/pages/AdminIntegrationsPage"));
 const AdminProfile = lazy(() => import("./admin/pages/AdminProfile"));
 const AdminReportsPage = lazy(() => import("./admin/pages/AdminReportsPage"));
+const AdminMemberReportsPage = lazy(() => import("./admin/pages/AdminMemberReportsPage"));
 const AdminSupport = lazy(() => import("./admin/pages/AdminSupport"));
 const AdminAnalyticsDeepDivePage = lazy(() => import("./admin/pages/AdminAnalyticsDeepDivePage"));
 const AdminSystemLogsPage = lazy(() => import("./admin/pages/AdminSystemLogsPage"));
@@ -133,6 +134,7 @@ export default function App() {
         <Route path="integrations" element={<AdminIntegrationsPage />} />
         <Route path="profile" element={<AdminProfile />} />
         <Route path="reports" element={<AdminReportsPage />} />
+        <Route path="member-reports" element={<AdminMemberReportsPage />} />
         <Route path="support" element={<AdminSupport />} />
         <Route path="analytics" element={<AdminAnalyticsDeepDivePage />} />
         <Route path="system-logs" element={<AdminSystemLogsPage />} />

@@ -59,6 +59,7 @@ export const adminNav: AdminNavSection[] = [
       { label: "Messages", to: "/admin/messages", icon: MessageSquare, breadcrumb: "Messages" },
       { label: "Swipes", to: "/admin/swipes", icon: Shuffle, breadcrumb: "Swipes" },
       { label: "Bans", to: "/admin/bans", icon: Ban, breadcrumb: "Bans" },
+      { label: "Member Reports", to: "/admin/member-reports", icon: Shield, breadcrumb: "Member Reports" },
       { label: "Notes", to: "/admin/notes", icon: FileText, breadcrumb: "Notes" },
     ],
   },

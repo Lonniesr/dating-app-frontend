@@ -7,6 +7,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import apiClient from "../services/apiClient";
 import axios from "axios";
 import UnlockFeatureModal from "./components/UnlockFeatureModal";
+import ReportUserModal from "./components/ReportUserModal";
 
 import { useUserChat } from "./hooks/useUserChat";
 import { useUserAuth } from "./context/UserAuthContext";
@@ -80,6 +81,7 @@ export default function ChatPage() {
 
   const [showChatMenu, setShowChatMenu] = useState(false);
   const [isBlocking, setIsBlocking] = useState(false);
+  const [reportTarget, setReportTarget] = useState<{ id: string; name: string } | null>(null);
   const { id: otherUserId } = useParams<{ id: string }>();
   const userId = otherUserId ?? null;
 
@@ -201,6 +203,7 @@ function closeUnavailableChat() {
   setSelectedUser(null);
   setProfileData(null);
   setShowChatMenu(false);
+  setReportTarget(null);
   toast.error("This conversation is unavailable.");
   navigate("/user/messages", { replace: true });
 }
@@ -342,6 +345,7 @@ useEffect(() => {
   setOtherUser(null);
   setApprovedChatUserId(null);
   setChatLoadFailed(false);
+  setReportTarget(null);
   setLiveMessages([]);
 
   async function checkAccess() {
@@ -779,6 +783,22 @@ sendingRef.current = false;
               >
                 {isBlocking ? "Blocking..." : "Block User"}
               </button>
+
+              <button
+                type="button"
+                disabled={isBlocking || !userId || userId === meId}
+                onClick={() => {
+                  if (!userId || userId === meId) return;
+                  setShowChatMenu(false);
+                  setReportTarget({
+                    id: userId,
+                    name: otherUser?.username || otherUser?.name || "this member",
+                  });
+                }}
+                className="w-full text-left px-4 py-3 text-red-400 hover:bg-red-500/10 border-t border-white/10 disabled:opacity-50"
+              >
+                Report User
+              </button>
             </div>
           )}
         </div>
@@ -1079,6 +1099,14 @@ sendingRef.current = false;
           Send
         </button>
       </div>
+      {reportTarget && reportTarget.id === userId && (
+        <ReportUserModal
+          open={true}
+          targetId={reportTarget.id}
+          memberName={reportTarget.name}
+          onClose={() => setReportTarget(null)}
+        />
+      )}
       <UnlockFeatureModal
         open={showUnlockModal}
         icon="💬"

@@ -5,6 +5,7 @@ import { useDiscover } from "../../hooks/useDiscover";
 import { useSwipe } from "../hooks/useSwipe";
 import { getProfilePhoto } from "../../utils/getProfilePhoto";
 import AmbassadorBadge from "./AmbassadorBadge";
+import ReportUserModal from "./ReportUserModal";
 import apiClient from "../../services/apiClient";
 
 const SWIPE_THRESHOLD = 120;
@@ -73,6 +74,7 @@ export default function DiscoverFeed() {
   const [profileData, setProfileData] = useState<any | null>(null);
   const [showKickPlayer, setShowKickPlayer] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
   const [isBlocking, setIsBlocking] = useState(false);
   const [blockedProfileIds, setBlockedProfileIds] = useState<string[]>([]);
 
@@ -366,6 +368,7 @@ if ([403, 404].includes(err?.response?.status)) {
 
   
 function closeProfile() {
+  setShowReportModal(false);
   setShowProfileMenu(false);
   setShowKickPlayer(false);
   setSelectedUser(null);
@@ -607,6 +610,18 @@ async function handleBlockUser() {
           {isBlocking ? "Blocking..." : "Block User"}
         </button>
 
+        <button
+          type="button"
+          disabled={isBlocking}
+          onClick={() => {
+            setShowProfileMenu(false);
+            setShowReportModal(true);
+          }}
+          className="w-full text-left px-4 py-3 text-sm font-semibold text-red-400 hover:bg-white/10 border-t border-white/10 disabled:opacity-50"
+        >
+          Report User
+        </button>
+
       </div>
     )}
 
@@ -795,6 +810,16 @@ async function handleBlockUser() {
 
         </div>
 
+      )}
+
+      {selectedUser && profileData && (
+        <ReportUserModal
+          key={selectedUser}
+          open={showReportModal}
+          targetId={selectedUser}
+          memberName={profileData.username || profileData.name}
+          onClose={() => setShowReportModal(false)}
+        />
       )}
 
     </div>

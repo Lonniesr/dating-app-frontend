@@ -18,6 +18,7 @@ import AdminSystemStatusPage from "../pages/AdminSystemStatusPage";
 import AdminIntegrationsPage from "../pages/AdminIntegrationsPage";
 import AdminProfile from "../pages/AdminProfile";
 import AdminReportsPage from "../pages/AdminReportsPage";
+import AdminMemberReportsPage from "../pages/AdminMemberReportsPage";
 import AdminSupport from "../pages/AdminSupport";
 import AdminAnalyticsDeepDivePage from "../pages/AdminAnalyticsDeepDivePage";
 import AdminSystemLogsPage from "../pages/AdminSystemLogsPage";
@@ -44,6 +45,7 @@ export default function AdminRoutes() {
       <Route path="integrations" element={<AdminIntegrationsPage />} />
       <Route path="profile" element={<AdminProfile />} />
       <Route path="reports" element={<AdminReportsPage />} />
+      <Route path="member-reports" element={<AdminMemberReportsPage />} />
       <Route path="support" element={<AdminSupport />} />
       <Route path="analytics" element={<AdminAnalyticsDeepDivePage />} />
       <Route path="system-logs" element={<AdminSystemLogsPage />} />
