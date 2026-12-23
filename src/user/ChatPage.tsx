@@ -3,7 +3,8 @@ import {
   useEffect,
   useRef,
 } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
+import apiClient from "../services/apiClient";
 import axios from "axios";
 import UnlockFeatureModal from "./components/UnlockFeatureModal";
 
@@ -75,6 +76,10 @@ function Avatar({
 }
 
 export default function ChatPage() {
+    const navigate = useNavigate();
+
+  const [showChatMenu, setShowChatMenu] = useState(false);
+  const [isBlocking, setIsBlocking] = useState(false);
   const { id: otherUserId } = useParams<{ id: string }>();
   const userId = otherUserId ?? null;
 
@@ -251,7 +256,50 @@ async function requestAccess(photoId: string, ownerId: string) {
     });
   }
 }
-  
+ 
+
+  // BLOCK CHAT MEMBER
+  async function handleBlockUser() {
+    if (!userId || userId === meId || isBlocking) return;
+
+    const memberName =
+      otherUser?.username ||
+      otherUser?.name ||
+      "this member";
+
+    const confirmed = window.confirm(
+      `Block ${memberName}?\n\nYou will no longer be able to interact with each other through LynQ.`
+    );
+
+    if (!confirmed) return;
+
+    setIsBlocking(true);
+
+    try {
+      await apiClient.post("/api/block", {
+        targetId: userId,
+      });
+
+      setShowChatMenu(false);
+      closeProfile();
+      setLiveMessages([]);
+
+      toast.success(`${memberName} has been blocked.`);
+
+      navigate("/user/messages", { replace: true });
+    } catch (err) {
+      console.error("Failed to block member:", err);
+
+      toast.error(
+        "Unable to block this member. Please try again."
+      );
+    } finally {
+      setIsBlocking(false);
+    }
+  }
+
+
+
 function closeProfile() {
   setSelectedUser(null);
   setProfileData(null);
@@ -542,6 +590,123 @@ sendingRef.current = false;
   return (
     <div className="flex flex-col h-full bg-black text-white">
       
+
+      {/* CHAT HEADER */}
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 bg-black shrink-0">
+
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => navigate("/user/messages")}
+            className="text-white text-2xl"
+            aria-label="Back to messages"
+          >
+            ←
+          </button>
+
+          <button
+            type="button"
+            onClick={() => userId && openProfile(userId)}
+            className="flex items-center gap-3 min-w-0 text-left"
+          >
+            <Avatar
+              src={resolvePhotoUrl(otherUser?.photos?.[0])}
+              fallback="U"
+            />
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-1">
+                <span className="font-semibold truncate">
+                  {otherUser?.username ||
+                    otherUser?.name ||
+                    "LynQ Member"}
+                </span>
+
+                {otherUser?.verified && (
+                  <span
+                    className="bg-blue-500 text-white rounded-full w-4 h-4 flex items-center justify-center text-xs shrink-0"
+                    title="Verified Member"
+                  >
+                    ✓
+                  </span>
+                )}
+              </div>
+
+              {authUser?.verified && otherUser && (
+                <div className="flex items-center gap-1.5 mt-1">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      otherUser.lastActiveAt &&
+                      Date.now() -
+                        new Date(
+                          otherUser.lastActiveAt
+                        ).getTime() <
+                        120000
+                        ? "bg-green-500"
+                        : "bg-gray-500"
+                    }`}
+                  />
+
+                  <span className="text-xs text-white/60">
+                    {otherUser.lastActiveAt &&
+                    Date.now() -
+                      new Date(
+                        otherUser.lastActiveAt
+                      ).getTime() <
+                      120000
+                      ? "Online"
+                      : "Offline"}
+                  </span>
+                </div>
+              )}
+            </div>
+          </button>
+        </div>
+
+        {/* CHAT OPTIONS */}
+        <div className="relative shrink-0 z-30">
+          <button
+            type="button"
+            onClick={() =>
+              setShowChatMenu((previous) => !previous)
+            }
+            disabled={isBlocking}
+            aria-label="Conversation options"
+            aria-expanded={showChatMenu}
+            className="text-3xl px-3 py-1 rounded-lg hover:bg-white/10"
+          >
+            ⋮
+          </button>
+
+          {showChatMenu && (
+            <div className="absolute right-0 top-full mt-2 w-48 bg-zinc-900 border border-white/10 rounded-xl shadow-xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowChatMenu(false);
+                  if (userId) openProfile(userId);
+                }}
+                disabled={isBlocking}
+                className="w-full text-left px-4 py-3 hover:bg-white/10"
+              >
+                View Profile
+              </button>
+
+              <button
+                type="button"
+                onClick={handleBlockUser}
+                disabled={isBlocking}
+                className="w-full text-left px-4 py-3 text-red-400 hover:bg-red-500/10 border-t border-white/10 disabled:opacity-50"
+              >
+                {isBlocking ? "Blocking..." : "Block User"}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+
+
       <div className="flex-1 overflow-y-auto px-4 py-6">
        {messages.map((msg) => {
   const mine = msg.senderId === meId;
@@ -549,29 +714,7 @@ sendingRef.current = false;
   const avatarUrl = resolvePhotoUrl(
     msg.sender?.photos?.[0]
   );
-{authUser?.verified && (
-  <div className="flex items-center gap-2 px-4 py-3 border-b border-white/10">
-    <div
-      className={`w-3 h-3 rounded-full ${
-        otherUser?.lastActiveAt &&
-        Date.now() -
-          new Date(otherUser.lastActiveAt).getTime() <
-          120000
-          ? "bg-green-500"
-          : "bg-gray-500"
-      }`}
-    />
 
-    <span className="text-sm text-white/80">
-      {otherUser?.lastActiveAt &&
-      Date.now() -
-        new Date(otherUser.lastActiveAt).getTime() <
-        120000
-        ? "Online"
-        : "Offline"}
-    </span>
-  </div>
-)}
   return (
     <div
       key={msg.id}

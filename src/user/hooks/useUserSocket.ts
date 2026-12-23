@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 export let globalSocket: Socket | null = null;
+let globalSocketUserId: string | null = null;
 export function useUserSocket(userId?: string) {
   const socketRef = useRef<Socket | null>(null);
 
@@ -16,6 +17,11 @@ export function useUserSocket(userId?: string) {
     console.log("🔥 useUserSocket userId:", userId);
 
     if (!userId) return;
+    if (globalSocket && globalSocketUserId !== userId) {
+  globalSocket.disconnect();
+  globalSocket = null;
+  globalSocketUserId = null;
+}
 
    // 🛑 prevent duplicate sockets
 // 🛑 Reuse existing socket
@@ -54,9 +60,10 @@ if (globalSocket) {
 
     socketRef.current = s;
     globalSocket = s;
+    globalSocketUserId = userId;
     setSocket(s);
 
-    s.once("connect", () => {
+    s.on("connect", () => {
       console.log("✅ SOCKET CONNECTED:", s.id);
 
       s.emit("chat:join", userId);
