@@ -115,6 +115,7 @@ const { data } = useUserChat(userId);
   const hasSentRef = useRef(false);
   const sendingRef = useRef(false);
   async function startRecording() {
+    if (!userId || approvedChatUserId !== userId) return;
     try {
       hasSentRef.current = false;
 
@@ -187,6 +188,22 @@ const { data } = useUserChat(userId);
   const [requesting, setRequesting] = useState(false);
   // 🔥 CHAT HEADER USER
 const [otherUser, setOtherUser] = useState<any | null>(null);
+const [approvedChatUserId, setApprovedChatUserId] =
+  useState<string | null>(null);
+const [chatLoadFailed, setChatLoadFailed] = useState(false);
+
+function closeUnavailableChat() {
+  setApprovedChatUserId(null);
+  setLiveMessages([]);
+  setOtherUser(null);
+  setText("");
+  setSelectedImage(null);
+  setSelectedUser(null);
+  setProfileData(null);
+  setShowChatMenu(false);
+  toast.error("This conversation is unavailable.");
+  navigate("/user/messages", { replace: true });
+}
  async function openProfile(userId: string) {
   try {
     const res = await axios.get(
@@ -315,26 +332,64 @@ useEffect(() => {
 
 }, [data?.messages]);
   
-  useEffect(() => {
-  if (!userId) return;
+  
 
-  axios
-    .get(
-      `${import.meta.env.VITE_API_URL}/api/profile/${userId}`,
-      { withCredentials: true }
-    )
-    .then((res) => {
-      setOtherUser(res.data);
-    })
-    .catch(console.error);
-}, [userId]);
+useEffect(() => {
+  if (!userId) return;
+  let cancelled = false;
+  let checking = false;
+  let initial = true;
+  setOtherUser(null);
+  setApprovedChatUserId(null);
+  setChatLoadFailed(false);
+  setLiveMessages([]);
+
+  async function checkAccess() {
+    if (checking || cancelled) return;
+    checking = true;
+    try {
+      const [profile, conversation] = await Promise.all([
+        apiClient.get(`/api/profile/${userId}`),
+        apiClient.get(`/api/messages/${userId}`),
+      ]);
+      if (cancelled) return;
+      if (initial) {
+        setLiveMessages(conversation.data.messages ?? []);
+        initial = false;
+      }
+      setOtherUser(profile.data);
+      setApprovedChatUserId(userId);
+      setChatLoadFailed(false);
+    } catch (err) {
+      if (cancelled) return;
+      setApprovedChatUserId(null);
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+      if (status === 403 || status === 404) {
+        closeUnavailableChat();
+      } else {
+        setChatLoadFailed(true);
+        console.error("Failed to check conversation access:", err);
+      }
+    } finally {
+      checking = false;
+    }
+  }
+
+  void checkAccess();
+  const timer = window.setInterval(checkAccess, 30000);
+  return () => {
+    cancelled = true;
+    window.clearInterval(timer);
+  };
+}, [userId, navigate]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [liveMessages]);
 
  useEffect(() => {
 
-  if (!socket || !ready || !userId) {
+  if (!socket || !ready || !userId || approvedChatUserId !== userId) {
     return;
   }
 
@@ -351,11 +406,11 @@ useEffect(() => {
     });
   };
 
-}, [socket, ready, userId]);
+}, [socket, ready, userId, approvedChatUserId]);
 
 useEffect(() => {
 
-  if (!socket || !ready || !userId) {
+  if (!socket || !ready || !userId || approvedChatUserId !== userId) {
     return;
   }
 
@@ -363,15 +418,17 @@ useEffect(() => {
     otherUserId: userId,
   });
 
-}, [socket, ready, userId, liveMessages.length]);
+}, [socket, ready, userId, liveMessages.length, approvedChatUserId]);
 
  useEffect(() => {
 
-  if (!socket || !ready) {
+  if (!socket || !ready || !userId || approvedChatUserId !== userId) {
     return;
   }
 
   const handleMessage = (msg: ChatMessage) => {
+    if (!((msg.senderId === meId && msg.receiverId === userId) ||
+          (msg.senderId === userId && msg.receiverId === meId))) return;
 
 
     setLiveMessages((prev) => {
@@ -448,7 +505,7 @@ socket.off("message:reaction:update");
     socket.off("typing:stop");
   };
 
-}, [socket, ready, userId]);
+}, [socket, ready, userId, approvedChatUserId, meId]);
   
   useEffect(() => {
   if (!socket) return;
@@ -517,7 +574,7 @@ socket.off("message:reaction:update");
 };
 
   async function sendMessage() {
-if ((!text.trim() && !selectedImage) || !userId) {
+if ((!text.trim() && !selectedImage) || !userId || approvedChatUserId !== userId) {
   return;
 }
 
@@ -580,12 +637,34 @@ sendingRef.current = false;
     return;
   }
 
+  if (err.response?.data?.code === "USER_BLOCKED" ||
+      err.response?.data?.code === "CONVERSATION_FORBIDDEN" ||
+      err.response?.status === 404) {
+    closeUnavailableChat();
+    return;
+  }
+  if (err.response?.status === 403) {
+    // Other 403 responses may be verification restrictions.
+    toast.error("Unable to send this message.");
+    return;
+  }
   console.error("SEND FAILED:", err);
+  toast.error("Unable to send this message. Please try again.");
 
 }
   }
 
-  // ... EVERYTHING ABOVE YOUR RETURN STAYS EXACTLY THE SAME
+  if (!userId || approvedChatUserId !== userId) {
+    return (
+      <div className="flex flex-col h-full bg-black text-white items-center justify-center">
+        <p className="text-white/60">
+          {chatLoadFailed ? "Unable to load conversation." : "Loading conversation..."}
+        </p>
+        <button onClick={() => navigate("/user/messages", { replace: true })}
+          className="mt-4 text-pink-400">Back to Messages</button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-full bg-black text-white">
