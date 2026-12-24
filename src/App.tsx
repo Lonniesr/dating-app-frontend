@@ -37,7 +37,7 @@ import ProfilePage from "./user/ProfilePage";
 import SettingsPage from "./user/SettingsPage";
 import MessagesPage from "./user/MessagesPage";
 import MatchesPage from "./user/MatchesPage";
-import LiveNowPage from "./user/LiveNowPage";F
+import LiveNowPage from "./user/LiveNowPage";
 import EditProfilePage from "./user/EditProfilePage";
 import DiscoverFeed from "./user/components/DiscoverFeed";
 import LikesPage from "./user/LikesPage";
