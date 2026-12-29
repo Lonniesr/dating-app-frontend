@@ -1,5 +1,5 @@
-import { useMutation } from "@tanstack/react-query";
-import { userInvitesService } from "./services/userInvitesService";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { userInvitesService, type UserInvite } from "./services/userInvitesService";
 import { useState, useEffect } from "react";
 import { useUserAuth } from "./context/UserAuthContext";
 import { supabase } from "../lib/supabaseClient";
@@ -45,7 +45,7 @@ export default function ProfilePage() {
 
   const [otherUser, setOtherUser] = useState<any>(null);
   const [showKickPlayer, setShowKickPlayer] = useState(false);
-  const [newInvite, setNewInvite] = useState<any>(null);
+  const [newInvite, setNewInvite] = useState<UserInvite | null>(null);
   const [inviteType, setInviteType] = useState<
   "general" | "profile"
 >("general");
@@ -192,7 +192,23 @@ const kickLive = Boolean(
     };
 
     checkAccess();
-  }, [photos, viewingOtherUser]); 
+  }, [photos, viewingOtherUser]);
+
+  // Owner-only premium invitation retrieval.
+  const premiumInvitesQuery = useQuery({
+    queryKey: ["member-invites", authUser?.id],
+    queryFn: () => userInvitesService.list(),
+    enabled: !viewingOtherUser && Boolean(authUser?.id),
+    refetchInterval: !viewingOtherUser && authUser?.id ? 30000 : false,
+  });
+
+  const premiumInvites = (premiumInvitesQuery.data ?? []).filter(
+    (invite) => invite.premium === true && invite.redirectToInviter === true
+  );
+
+  useEffect(() => {
+    setNewInvite(null);
+  }, [id, authUser?.id]);
 
   const createInviteMutation = useMutation({
   mutationFn: async () => {
@@ -351,7 +367,7 @@ console.log(
             <p className="text-white/60 text-sm">
               {profileUser.email}
             </p>
-          
+
 
 </div>
         </div>
@@ -465,6 +481,58 @@ console.log(
         </div>
       )}
 
+      {/* PREMIUM PERSONAL INVITES — OWNER ONLY */}
+      {!viewingOtherUser && premiumInvitesQuery.isError && (
+        <div className="mb-6 rounded-xl border border-red-500/30 p-4 text-sm">
+          Unable to load your invitations.
+          <button type="button" className="ml-2 underline" onClick={() => void premiumInvitesQuery.refetch()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {!viewingOtherUser && premiumInvites.length > 0 && (
+        <section className="mb-6 space-y-4">
+          <h2 className="text-lg font-bold text-yellow-400">Premium Personal Invites</h2>
+          <p className="text-sm text-white/60">Share your reusable invitation to bring new members directly to your profile.</p>
+          {premiumInvites.map((invite) => {
+            const expired = Boolean(invite.expiresAt && new Date(invite.expiresAt).getTime() <= Date.now());
+            const remaining = typeof invite.maxUses === "number"
+              ? Math.max(0, invite.maxUses - (invite.usedCount ?? 0))
+              : null;
+            const exhausted = remaining === 0;
+            const active = !expired && !exhausted && Boolean(invite.inviteLink);
+            return (
+              <div key={invite.id} className="rounded-xl border border-yellow-500/40 bg-white/5 p-5">
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <h3 className="font-semibold text-yellow-400">Premium Personal Invite</h3>
+                  <span className={active ? "text-green-400 text-xs" : "text-red-400 text-xs"}>
+                    {expired ? "Expired" : exhausted ? "Limit reached" : active ? "Active" : "Unavailable"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-4 text-sm mb-4">
+                  <div><p className="text-white/60">Link visits</p><p className="text-xl font-bold">{invite.scanCount ?? 0}</p></div>
+                  <div><p className="text-white/60">Signups</p><p className="text-xl font-bold">{invite.signupCount ?? 0}</p></div>
+                  <div><p className="text-white/60">Remaining uses</p><p className="font-semibold">{invite.maxUses === null ? "Unlimited" : remaining ?? "Unknown"}</p></div>
+                  <div><p className="text-white/60">Expires</p><p className="font-semibold">{invite.expiresAt ? new Date(invite.expiresAt).toLocaleDateString() : "Never"}</p></div>
+                </div>
+                <p className="mb-4 break-all rounded-lg bg-black/40 p-3 text-sm text-blue-400">{invite.inviteLink}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={!active} className="flex-1 rounded-lg bg-yellow-500 px-3 py-2 font-semibold text-black disabled:opacity-40" onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(invite.inviteLink);
+                      alert("Invite copied!");
+                    } catch {
+                      alert("Unable to copy. You can select the link manually.");
+                    }
+                  }}>Copy Invite Link</button>
+                  <button type="button" disabled={!active} className="flex-1 rounded-lg border border-white/20 px-3 py-2 font-semibold disabled:opacity-40" onClick={() => setNewInvite(invite)}>View QR Code</button>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       {/* OWNER SECTIONS */}
       {!viewingOtherUser && (
         <>
@@ -475,7 +543,7 @@ console.log(
       )}
 
       {/* INVITE MODAL */}
-      {newInvite && (
+      {!viewingOtherUser && newInvite && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
 
           <div className="bg-[#111] border border-white/10 rounded-2xl p-6 w-full max-w-sm text-center relative">

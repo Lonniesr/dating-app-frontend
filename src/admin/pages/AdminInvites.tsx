@@ -1,49 +1,280 @@
+
 import { useEffect, useMemo, useState, useRef } from "react";
-import { adminInvitesService } from "../services/adminInvitesService";
+import {
+  adminInvitesService,
+  type Invite,
+} from "../services/adminInvitesService";
+import { adminUsersService } from "../services/adminUsersService";
 import { Copy } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 
+type InviteType = "standard" | "premium" | "personal";
+
+interface LynqUser {
+  id: string;
+  name?: string | null;
+  username?: string | null;
+  email?: string | null;
+  banned?: boolean;
+}
+
 export default function AdminInvites() {
-  const [invites, setInvites] = useState<any[]>([]);
+  const [invites, setInvites] = useState<Invite[]>([]);
   const [email, setEmail] = useState("");
-  const [premium, setPremium] = useState(false);
+  const [inviteType, setInviteType] =
+    useState<InviteType>("standard");
+
   const [expiresAt, setExpiresAt] = useState("");
-  const [createdInvite, setCreatedInvite] = useState<any | null>(null);
+  const [createdInvite, setCreatedInvite] =
+    useState<Invite | null>(null);
+
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const qrRef = useRef<HTMLDivElement>(null);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+
+  // Personal invite settings
+  const [userSearch, setUserSearch] = useState("");
+  const [users, setUsers] = useState<LynqUser[]>([]);
+  const [selectedUser, setSelectedUser] =
+    useState<LynqUser | null>(null);
+
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [userSearchError, setUserSearchError] = useState("");
+
+  const [unlimited, setUnlimited] = useState(true);
+  const [maxUses, setMaxUses] = useState("100");
+
+  const isPremium = inviteType !== "standard";
+  const isPersonal = inviteType === "personal";
+
+  /* =========================
+     LOAD INVITES
+  ========================= */
 
   useEffect(() => {
     loadInvites();
   }, []);
 
   async function loadInvites() {
-    const data = await adminInvitesService.list();
-    setInvites(data);
+    try {
+      const data = await adminInvitesService.list();
+      setInvites(data);
+    } catch (err) {
+      console.error("Failed to load invites:", err);
+      setError("Unable to load invitations.");
+    }
   }
+
+  /* =========================
+     SEARCH LYNQ USERS
+  ========================= */
+
+  useEffect(() => {
+    if (!isPersonal || selectedUser) {
+      setUsersLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+
+    setUsers([]);
+    setUsersLoading(true);
+    setUserSearchError("");
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await adminUsersService.list({
+          page: 1,
+          limit: 30,
+          search: userSearch.trim() || undefined,
+        });
+
+        if (!cancelled) {
+          setUsers(
+            (data?.users ?? []).filter(
+              (user: LynqUser) => !user.banned
+            )
+          );
+        }
+      } catch (err) {
+        console.error("User search failed:", err);
+
+        if (!cancelled) {
+          setUsers([]);
+          setUserSearchError("Unable to search users.");
+        }
+      } finally {
+        if (!cancelled) {
+          setUsersLoading(false);
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [userSearch, isPersonal, selectedUser]);
+
+  /* =========================
+     INVITE TYPE
+  ========================= */
+
+  function changeInviteType(type: InviteType) {
+    setInviteType(type);
+    setSelectedUser(null);
+    setUserSearch("");
+    setUsers([]);
+    setUnlimited(true);
+    setMaxUses("100");
+    setError("");
+  }
+
+  /* =========================
+     CREATE INVITE
+  ========================= */
 
   async function createInvite() {
+    if (loading) return;
+
+    setError("");
+
+    if (isPersonal && !selectedUser) {
+      setError("Select a LynQ member first.");
+      return;
+    }
+
+    const parsedMaxUses = Number(maxUses);
+
+    if (
+      isPremium &&
+      !unlimited &&
+      (!Number.isSafeInteger(parsedMaxUses) ||
+        parsedMaxUses < 1 ||
+        parsedMaxUses > 2147483647)
+    ) {
+      setError("Enter a valid maximum number of signups.");
+      return;
+    }
+
+    if (
+      expiresAt &&
+      (
+        !Number.isFinite(new Date(expiresAt).getTime()) ||
+        new Date(expiresAt).getTime() <= Date.now()
+      )
+    ) {
+      setError("Expiration must be a valid future date.");
+      return;
+    }
+
     setLoading(true);
 
-    const invite = await adminInvitesService.create({
-      email,
-      expiresAt,
-      premium,
-    });
+    try {
+      const invite = await adminInvitesService.create({
+        email: email.trim() || undefined,
 
-    setInvites([invite, ...invites]);
-    setCreatedInvite(invite);
+        expiresAt: expiresAt
+          ? new Date(expiresAt).toISOString()
+          : undefined,
 
-    setEmail("");
-    setPremium(false);
-    setExpiresAt("");
-    setLoading(false);
+        premium: isPremium,
+
+        assignedUserId: isPersonal
+          ? selectedUser?.id
+          : undefined,
+
+        redirectToInviter: isPersonal,
+
+        maxUses: isPremium
+          ? unlimited
+            ? null
+            : parsedMaxUses
+          : 1,
+      });
+
+      setInvites((previous) => [invite, ...previous]);
+      setCreatedInvite(invite);
+
+      setEmail("");
+      setInviteType("standard");
+      setExpiresAt("");
+      setSelectedUser(null);
+      setUserSearch("");
+      setUsers([]);
+      setUnlimited(true);
+      setMaxUses("100");
+    } catch (err: any) {
+      console.error("Invite creation failed:", err);
+
+      setError(
+        err?.response?.data?.error ||
+          "Unable to create invitation."
+      );
+    } finally {
+      setLoading(false);
+    }
   }
 
-  function copyToClipboard(text: string) {
-    navigator.clipboard.writeText(text);
+  /* =========================
+     INVITE HELPERS
+  ========================= */
+
+  function getInviteUrl(invite: Invite) {
+    return (
+      invite.inviteUrl ||
+      `${window.location.origin}/invite/${invite.code}`
+    );
+  }
+
+  function getInviteType(invite: Invite) {
+    if (invite.premium && invite.redirectToInviter) {
+      return "Premium Personal";
+    }
+
+    if (invite.premium) {
+      return "Premium";
+    }
+
+    if (invite.redirectToInviter) {
+      return "Personal";
+    }
+
+    return "Standard";
+  }
+
+  function getInviteStatus(invite: Invite) {
+    if (
+      invite.expiresAt &&
+      new Date(invite.expiresAt).getTime() <= Date.now()
+    ) {
+      return "Expired";
+    }
+
+    if (!invite.premium && invite.used) {
+      return "Used";
+    }
+
+    if (
+      invite.maxUses != null &&
+      (invite.usedCount ?? 0) >= invite.maxUses
+    ) {
+      return "Used";
+    }
+
+    return "Active";
+  }
+
+  async function copyToClipboard(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (err) {
+      console.error("Copy failed:", err);
+      window.alert("Unable to copy invitation link.");
+    }
   }
 
   function downloadQR() {
@@ -52,33 +283,50 @@ export default function AdminInvites() {
 
     const url = canvas.toDataURL("image/png");
     const a = document.createElement("a");
+
     a.href = url;
     a.download = `invite-${createdInvite?.code}.png`;
     a.click();
   }
 
-  function getTimeRemaining(expiresAt: string | null) {
+  function getTimeRemaining(expiresAt?: string | null) {
     if (!expiresAt) return null;
 
     const diff = new Date(expiresAt).getTime() - Date.now();
+
     if (diff <= 0) return "Expired";
 
     const hours = Math.floor(diff / (1000 * 60 * 60));
-    const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+
+    const minutes = Math.floor(
+      (diff % (1000 * 60 * 60)) / (1000 * 60)
+    );
 
     return `${hours}h ${minutes}m`;
   }
 
+  /* =========================
+     FILTER INVITES
+  ========================= */
+
   const filteredInvites = useMemo(() => {
+    const query = search.toLowerCase().trim();
+
     return invites
-      .filter((invite) =>
-        invite.code?.toLowerCase().includes(search.toLowerCase())
-      )
+      .filter((invite) => {
+        return (
+          invite.code?.toLowerCase().includes(query) ||
+          invite.email?.toLowerCase().includes(query) ||
+          invite.invitedById?.toLowerCase().includes(query) ||
+          getInviteType(invite).toLowerCase().includes(query)
+        );
+      })
       .filter((invite) => {
         if (statusFilter === "all") return true;
-        if (statusFilter === "active") return !invite.used;
-        if (statusFilter === "used") return invite.used;
-        return true;
+
+        return (
+          getInviteStatus(invite).toLowerCase() === statusFilter
+        );
       });
   }, [invites, search, statusFilter]);
 
@@ -86,52 +334,250 @@ export default function AdminInvites() {
     <div className="max-w-6xl mx-auto space-y-16">
 
       {/* CREATE SECTION */}
-      <div className="relative bg-gradient-to-br from-lynq-dark-2 to-lynq-dark p-10 rounded-3xl border border-lynq-gray-2 shadow-card">
+      <div className="relative bg-gradient-to-br from-lynq-dark-2 to-lynq-dark p-6 md:p-10 rounded-3xl border border-lynq-gray-2 shadow-card">
+
         <h1 className="text-2xl font-semibold text-gold mb-8">
           Create Invite
         </h1>
 
-        <div className="grid md:grid-cols-2 gap-6">
-          <input
-            className="bg-lynq-gray-2 p-4 rounded-2xl border border-lynq-gray-3 focus:border-gold outline-none"
-            placeholder="Email (optional)"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
+        {/* INVITE TYPE */}
+        <div className="space-y-3 mb-8">
 
-          <input
-            type="datetime-local"
-            className="bg-lynq-gray-2 p-4 rounded-2xl border border-lynq-gray-3 focus:border-gold outline-none"
-            value={expiresAt}
-            onChange={(e) => setExpiresAt(e.target.value)}
-          />
-        </div>
-
-        <div className="flex items-center justify-between mt-8">
-          <label className="flex items-center gap-3 text-sm text-gray-300">
-            <input
-              type="checkbox"
-              checked={premium}
-              onChange={(e) => setPremium(e.target.checked)}
-              className="accent-gold"
-            />
-            Premium Invite
+          <label className="text-sm text-gray-300">
+            Invitation Type
           </label>
 
+          <select
+            value={inviteType}
+            onChange={(e) =>
+              changeInviteType(e.target.value as InviteType)
+            }
+            className="w-full bg-lynq-gray-2 p-4 rounded-2xl border border-lynq-gray-3 focus:border-gold outline-none"
+          >
+            <option value="standard">
+              Standard Invite — Single Use
+            </option>
+
+            <option value="premium">
+              Premium Invite — Multiple Uses
+            </option>
+
+            <option value="personal">
+              Premium Personal Invite — Profile Redirect
+            </option>
+          </select>
+
+          <p className="text-xs text-gray-400">
+            {inviteType === "standard" &&
+              "Allows one successful registration."}
+
+            {inviteType === "premium" &&
+              "Reusable invitation for multiple registrations."}
+
+            {inviteType === "personal" &&
+              "Reusable invitation assigned to a LynQ member that redirects new members to their profile."}
+          </p>
+        </div>
+
+        {/* ASSIGN PERSONAL INVITE */}
+        {isPersonal && (
+          <div className="mb-8 p-5 rounded-2xl border border-gold/40 bg-lynq-dark space-y-4">
+
+            <h2 className="text-gold font-semibold">
+              Assign to LynQ Member
+            </h2>
+
+            {selectedUser ? (
+              <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-lynq-gray-2 border border-gold">
+
+                <div className="min-w-0">
+                  <div className="font-semibold text-gold">
+                    {selectedUser.name ||
+                      selectedUser.username ||
+                      selectedUser.email ||
+                      selectedUser.id}
+                  </div>
+
+                  <div className="text-xs text-gray-400 break-all">
+                    {selectedUser.email}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedUser(null);
+                    setUserSearch("");
+                  }}
+                  className="text-sm text-red-400"
+                >
+                  Change
+                </button>
+              </div>
+            ) : (
+              <>
+                <input
+                  placeholder="Search members by name or email..."
+                  value={userSearch}
+                  onChange={(e) =>
+                    setUserSearch(e.target.value)
+                  }
+                  className="w-full bg-lynq-gray-2 p-4 rounded-xl border border-lynq-gray-3 focus:border-gold outline-none"
+                />
+
+                <div className="max-h-64 overflow-y-auto space-y-2">
+
+                  {usersLoading && (
+                    <p className="text-sm text-gray-400 p-3">
+                      Searching members...
+                    </p>
+                  )}
+
+                  {userSearchError && (
+                    <p className="text-sm text-red-400 p-3">
+                      {userSearchError}
+                    </p>
+                  )}
+
+                  {!usersLoading &&
+                    !userSearchError &&
+                    users.length === 0 && (
+                      <p className="text-sm text-gray-400 p-3">
+                        No members found.
+                      </p>
+                    )}
+
+                  {users.map((user) => (
+                    <button
+                      type="button"
+                      key={user.id}
+                      onClick={() => {
+                        setSelectedUser(user);
+                        setError("");
+                      }}
+                      className="w-full text-left p-4 rounded-xl bg-lynq-gray-2 border border-lynq-gray-3 hover:border-gold transition"
+                    >
+                      <div className="font-semibold">
+                        {user.name ||
+                          user.username ||
+                          user.email ||
+                          user.id}
+                      </div>
+
+                      <div className="text-xs text-gray-400 break-all">
+                        {user.email}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            <p className="text-xs text-green-400">
+              Profile redirect automatically enabled.
+            </p>
+          </div>
+        )}
+
+        {/* EMAIL AND EXPIRATION */}
+        <div className="grid md:grid-cols-2 gap-6">
+
+          <div className="space-y-2">
+            <label className="text-sm text-gray-400">
+              Email (optional)
+            </label>
+
+            <input
+              type="email"
+              className="w-full bg-lynq-gray-2 p-4 rounded-2xl border border-lynq-gray-3 focus:border-gold outline-none"
+              placeholder="Email (optional)"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-sm text-gray-400">
+              Expiration (optional)
+            </label>
+
+            <input
+              type="datetime-local"
+              className="w-full bg-lynq-gray-2 p-4 rounded-2xl border border-lynq-gray-3 focus:border-gold outline-none"
+              value={expiresAt}
+              onChange={(e) => setExpiresAt(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {/* USAGE LIMITS */}
+        {isPremium && (
+          <div className="mt-6 space-y-4">
+
+            <label className="flex items-center gap-3 text-sm text-gray-300">
+              <input
+                type="checkbox"
+                checked={unlimited}
+                onChange={(e) =>
+                  setUnlimited(e.target.checked)
+                }
+                className="accent-gold"
+              />
+
+              Unlimited Signups
+            </label>
+
+            {!unlimited && (
+              <div className="space-y-2">
+
+                <label className="text-sm text-gray-400">
+                  Maximum Successful Signups
+                </label>
+
+                <input
+                  type="number"
+                  min="1"
+                  max="2147483647"
+                  step="1"
+                  value={maxUses}
+                  onChange={(e) =>
+                    setMaxUses(e.target.value)
+                  }
+                  className="w-full bg-lynq-gray-2 p-4 rounded-2xl border border-lynq-gray-3 focus:border-gold outline-none"
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ERROR */}
+        {error && (
+          <div className="mt-6 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+            {error}
+          </div>
+        )}
+
+        {/* GENERATE BUTTON */}
+        <div className="flex justify-end mt-8">
           <button
             onClick={createInvite}
-            disabled={loading}
+            disabled={loading || (isPersonal && !selectedUser)}
             className="px-8 py-3 rounded-2xl bg-gold text-black font-semibold hover:opacity-90 transition disabled:opacity-50"
           >
-            {loading ? "Generating..." : "Generate Invite"}
+            {loading
+              ? "Generating..."
+              : isPersonal
+                ? "Generate Premium Personal Invite"
+                : "Generate Invite"}
           </button>
         </div>
       </div>
 
       {/* SEARCH + FILTER */}
-      <div className="flex gap-4">
+      <div className="flex flex-wrap gap-4">
+
         <input
-          placeholder="Search code..."
+          placeholder="Search code, email or type..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="bg-lynq-gray-2 px-4 py-2 rounded-xl border border-lynq-gray-3 focus:border-gold outline-none text-sm w-64"
@@ -139,43 +585,84 @@ export default function AdminInvites() {
 
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) =>
+            setStatusFilter(e.target.value)
+          }
           className="bg-lynq-gray-2 px-4 py-2 rounded-xl border border-lynq-gray-3 focus:border-gold outline-none text-sm"
         >
           <option value="all">All</option>
           <option value="active">Active</option>
           <option value="used">Used</option>
+          <option value="expired">Expired</option>
         </select>
       </div>
 
       {/* INVITE LIST */}
       <div className="space-y-6">
+
         {filteredInvites.map((invite) => {
-          const timeRemaining = getTimeRemaining(invite.expiresAt);
+          const timeRemaining = getTimeRemaining(
+            invite.expiresAt
+          );
+
+          const status = getInviteStatus(invite);
+          const type = getInviteType(invite);
 
           return (
             <div
               key={invite.id}
-              className="bg-lynq-dark-2 p-8 rounded-3xl border border-lynq-gray-2 shadow-card"
+              className="bg-lynq-dark-2 p-6 md:p-8 rounded-3xl border border-lynq-gray-2 shadow-card"
             >
-              <div className="flex justify-between items-start">
+              <div className="flex flex-wrap justify-between items-start gap-4">
 
-                <div className="space-y-2">
-                  <div className="font-mono text-gold text-sm flex items-center gap-2">
+                <div className="space-y-3 min-w-0">
+
+                  <span className="inline-block text-xs px-3 py-1 rounded-full bg-gold/10 text-gold">
+                    {type}
+                  </span>
+
+                  <div className="font-mono text-gold text-sm flex items-center gap-2 break-all">
                     {invite.code}
-                    <Copy
-                      size={14}
-                      className="cursor-pointer text-gray-400 hover:text-gold transition"
+
+                    <button
+                      type="button"
+                      aria-label="Copy invite link"
                       onClick={() =>
-                        copyToClipboard(invite.inviteUrl)
+                        copyToClipboard(getInviteUrl(invite))
                       }
-                    />
+                    >
+                      <Copy
+                        size={14}
+                        className="text-gray-400 hover:text-gold transition"
+                      />
+                    </button>
                   </div>
 
                   <div className="text-xs text-gray-400">
                     Created:{" "}
-                    {new Date(invite.createdAt).toLocaleString()}
+                    {new Date(
+                      invite.createdAt
+                    ).toLocaleString()}
                   </div>
+
+                  {invite.email && (
+                    <div className="text-xs text-gray-400">
+                      Email: {invite.email}
+                    </div>
+                  )}
+
+                  {invite.redirectToInviter && (
+                    <div className="space-y-1">
+
+                      <div className="text-xs text-green-400">
+                        Profile redirect enabled
+                      </div>
+
+                      <div className="text-xs text-gray-400 break-all">
+                        Assigned User: {invite.invitedById}
+                      </div>
+                    </div>
+                  )}
 
                   {invite.expiresAt && (
                     <div className="text-xs">
@@ -187,20 +674,44 @@ export default function AdminInvites() {
                     </div>
                   )}
 
-                  {/* Scan Analytics */}
-                  <div className="text-xs text-gray-500">
-                    Scans: {invite.scanCount ?? 0}
+                  {/* ANALYTICS */}
+                  <div className="flex flex-wrap gap-4 text-xs text-gray-400">
+
+                    <span>
+                      Scans: {invite.scanCount ?? 0}
+                    </span>
+
+                    <span>
+                      Signups: {invite.signupCount ?? 0}
+                    </span>
+
+                    <span>
+                      Uses: {invite.usedCount ?? 0}
+                    </span>
+
+                    {invite.premium && (
+                      <span>
+                        Limit: {invite.maxUses ?? "Unlimited"}
+                      </span>
+                    )}
                   </div>
+
+                  <button
+                    onClick={() => setCreatedInvite(invite)}
+                    className="text-xs text-gold hover:underline"
+                  >
+                    View QR Code
+                  </button>
                 </div>
 
                 <span
                   className={`text-xs px-4 py-1 rounded-full ${
-                    invite.used
-                      ? "bg-red-500/20 text-red-400"
-                      : "bg-green-500/20 text-green-400"
+                    status === "Active"
+                      ? "bg-green-500/20 text-green-400"
+                      : "bg-red-500/20 text-red-400"
                   }`}
                 >
-                  {invite.used ? "Used" : "Active"}
+                  {status}
                 </span>
               </div>
             </div>
@@ -208,21 +719,28 @@ export default function AdminInvites() {
         })}
       </div>
 
-      {/* SUCCESS MODAL WITH BRANDED QR */}
+      {/* QR CODE MODAL */}
       {createdInvite && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-lynq-dark p-10 rounded-3xl border border-gold max-w-lg w-full space-y-8">
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+
+          <div className="bg-lynq-dark p-6 md:p-10 rounded-3xl border border-gold max-w-lg w-full space-y-6 max-h-[90vh] overflow-y-auto">
 
             <h2 className="text-2xl font-semibold text-gold">
-              Invite Created
+              {getInviteType(createdInvite)} Invite
             </h2>
 
-            <div className="font-mono text-gold">
+            {createdInvite.redirectToInviter && (
+              <p className="text-sm text-green-400">
+                Profile redirect enabled.
+              </p>
+            )}
+
+            <div className="font-mono text-gold break-all">
               {createdInvite.code}
             </div>
 
             <div className="text-sm break-all">
-              {createdInvite.inviteUrl}
+              {getInviteUrl(createdInvite)}
             </div>
 
             <div
@@ -231,7 +749,7 @@ export default function AdminInvites() {
             >
               <div className="relative">
                 <QRCodeCanvas
-                  value={createdInvite.inviteUrl}
+                  value={getInviteUrl(createdInvite)}
                   size={220}
                   fgColor="#D4AF37"
                   bgColor="#ffffff"
@@ -239,11 +757,10 @@ export default function AdminInvites() {
                   includeMargin
                 />
 
-                {/* Center Logo */}
-                <div className="absolute inset-0 flex items-center justify-center">
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                   <img
                     src="/lynqlogo.png"
-                    alt="Lynq"
+                    alt="LynQ"
                     className="w-12 h-12 rounded-full bg-white p-1"
                   />
                 </div>
@@ -251,9 +768,12 @@ export default function AdminInvites() {
             </div>
 
             <div className="flex gap-4">
+
               <button
                 onClick={() =>
-                  copyToClipboard(createdInvite.inviteUrl)
+                  copyToClipboard(
+                    getInviteUrl(createdInvite)
+                  )
                 }
                 className="flex-1 bg-gold text-black py-3 rounded-2xl font-semibold"
               >
@@ -274,7 +794,6 @@ export default function AdminInvites() {
             >
               Close
             </button>
-
           </div>
         </div>
       )}
