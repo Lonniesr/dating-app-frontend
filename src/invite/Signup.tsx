@@ -1,3 +1,4 @@
+
 import { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useUserAuth } from "../user/context/UserAuthContext";
@@ -15,19 +16,36 @@ export default function Signup() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [inviteUnavailable, setInviteUnavailable] = useState(false);
+
+  /* =========================
+     INVITATION CHECK
+  ========================= */
 
   useEffect(() => {
+    setInviteUnavailable(false);
+    setError(null);
+
     if (!inviteCode) {
       setError("Missing invite code.");
+      setInviteUnavailable(true);
     }
   }, [inviteCode]);
 
+  /* =========================
+     SIGNUP
+  ========================= */
+
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (loading || inviteUnavailable) return;
+
     setError(null);
 
     if (!inviteCode) {
       setError("Invalid invite.");
+      setInviteUnavailable(true);
       return;
     }
 
@@ -43,7 +61,9 @@ export default function Signup() {
         `${import.meta.env.VITE_API_URL}/api/auth/signup`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+          },
           credentials: "include",
           body: JSON.stringify({
             email,
@@ -55,36 +75,110 @@ export default function Signup() {
 
       const data = await res.json();
 
-      if (!res.ok) {
-        setError(data.message || data.reason || "Signup failed.");
-        setLoading(false);
+      /* =========================
+         INVITATION ERRORS
+      ========================= */
+
+      if (!res.ok || data.success === false) {
+        switch (data.reason) {
+          case "revoked":
+            setError(
+              "This invitation is no longer active. Please request a new invitation."
+            );
+            setInviteUnavailable(true);
+            localStorage.removeItem("lynqInviteData");
+            break;
+
+          case "expired":
+            setError(
+              "This invitation has expired. Please request a new invitation."
+            );
+            setInviteUnavailable(true);
+            localStorage.removeItem("lynqInviteData");
+            break;
+
+          case "used":
+            setError(
+              "This invitation has already been used. Please request a new invitation."
+            );
+            setInviteUnavailable(true);
+            localStorage.removeItem("lynqInviteData");
+            break;
+
+          case "not_found":
+            setError(
+              "This invitation does not exist."
+            );
+            setInviteUnavailable(true);
+            localStorage.removeItem("lynqInviteData");
+            break;
+
+          case "max_uses":
+          case "limit_reached":
+            setError(
+              "This invitation has reached its signup limit. Please request a new invitation."
+            );
+            setInviteUnavailable(true);
+            localStorage.removeItem("lynqInviteData");
+            break;
+
+          case "invite_unavailable":
+            setError(
+              "This invitation is no longer available. Please request a new invitation."
+            );
+            setInviteUnavailable(true);
+            localStorage.removeItem("lynqInviteData");
+            break;
+
+          default:
+            setError(
+              data.message ||
+              data.reason ||
+              "Signup failed."
+            );
+        }
+
         return;
       }
+
+      /* =========================
+         AUTHENTICATE NEW MEMBER
+      ========================= */
 
       const user = await refreshUser();
 
       if (!user) {
         setError("Authentication failed after signup.");
-        setLoading(false);
         return;
       }
 
-      navigate("/invite/onboarding", { replace: true });
-    } catch {
-      setError("Server error.");
-    }
+      navigate("/invite/onboarding", {
+        replace: true,
+      });
 
-    setLoading(false);
+    } catch {
+      setError("Server error. Please try again.");
+
+    } finally {
+      setLoading(false);
+    }
   };
 
+  /* =========================
+     SIGNUP INTERFACE
+  ========================= */
+
   return (
-    <div className="flex items-center justify-center h-screen bg-black text-white px-6">
+    <div className="flex items-center justify-center min-h-screen bg-black text-white px-6 py-8">
       <div className="bg-[#111] p-8 rounded-2xl shadow-xl border border-white/10 max-w-md w-full">
+
         <h1 className="text-3xl font-bold mb-6 text-center">
-          Create Your Account
+          {inviteUnavailable
+            ? "Invitation Unavailable"
+            : "Create Your Account"}
         </h1>
 
-        {inviteCode && (
+        {inviteCode && !inviteUnavailable && (
           <p className="text-center text-white/60 mb-4">
             Signing up with invite:{" "}
             <span className="text-yellow-400 font-semibold">
@@ -94,47 +188,83 @@ export default function Signup() {
         )}
 
         {error && (
-          <div className="bg-red-500/20 text-red-400 p-3 rounded-lg mb-4 text-center">
+          <div
+            role="alert"
+            className="bg-red-500/20 text-red-400 p-3 rounded-lg mb-4 text-center"
+          >
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSignup} className="space-y-4">
-          <input
-            type="email"
-            placeholder="Email"
-            className="w-full p-3 rounded-lg bg-white/10 text-white outline-none"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
+        {/* UNAVAILABLE INVITATION */}
 
-          <input
-            type="password"
-            placeholder="Password"
-            className="w-full p-3 rounded-lg bg-white/10 text-white outline-none"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
+        {inviteUnavailable ? (
+          <div className="space-y-4">
 
-          <input
-            type="password"
-            placeholder="Confirm Password"
-            className="w-full p-3 rounded-lg bg-white/10 text-white outline-none"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            required
-          />
+            <p className="text-center text-white/50 text-sm leading-relaxed">
+              LynQ is an exclusive, invite-only dating community.
+              Please request a valid invitation from a LynQ member
+              to create your free account.
+            </p>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 bg-yellow-500 text-black rounded-lg font-semibold text-lg disabled:opacity-50"
-          >
-            {loading ? "Creating account..." : "Sign Up"}
-          </button>
-        </form>
+            <button
+              type="button"
+              onClick={() => navigate("/", { replace: true })}
+              className="w-full py-3 bg-white/10 hover:bg-white/20 transition rounded-xl"
+            >
+              Return Home
+            </button>
+
+          </div>
+        ) : (
+
+          /* REGISTRATION FORM */
+
+          <form onSubmit={handleSignup} className="space-y-4">
+
+            <input
+              type="email"
+              placeholder="Email"
+              className="w-full p-3 rounded-lg bg-white/10 text-white outline-none"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              disabled={loading}
+              required
+            />
+
+            <input
+              type="password"
+              placeholder="Password"
+              className="w-full p-3 rounded-lg bg-white/10 text-white outline-none"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              disabled={loading}
+              required
+            />
+
+            <input
+              type="password"
+              placeholder="Confirm Password"
+              className="w-full p-3 rounded-lg bg-white/10 text-white outline-none"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              autoComplete="new-password"
+              disabled={loading}
+              required
+            />
+
+            <button
+              type="submit"
+              disabled={loading || !inviteCode}
+              className="w-full py-3 bg-yellow-500 text-black rounded-lg font-semibold text-lg disabled:opacity-50"
+            >
+              {loading ? "Creating account..." : "Sign Up"}
+            </button>
+
+          </form>
+        )}
       </div>
     </div>
   );

@@ -25,6 +25,9 @@ export interface UserInvite {
   premium?: boolean;
   redirectToInviter?: boolean;
 
+  // Revocation status
+  revoked?: boolean;
+
   // Usage limits
   maxUses?: number | null;
   usedCount?: number;
@@ -70,6 +73,8 @@ function normalizeInvite(data: any): UserInvite {
     premium: data.premium ?? false,
     redirectToInviter: data.redirectToInviter ?? false,
 
+    revoked: data.revoked === true,
+
     maxUses:
       data.maxUses === undefined
         ? data.premium
@@ -106,7 +111,9 @@ export const userInvitesService = {
       );
     }
 
-    return res.data.invites.map(normalizeInvite);
+    return res.data.invites
+      .map(normalizeInvite)
+      .filter((invite: UserInvite) => !invite.revoked);
   },
 
   /* =========================

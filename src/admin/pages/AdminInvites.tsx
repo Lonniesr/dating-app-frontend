@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState, useRef } from "react";
 import {
   adminInvitesService,
@@ -30,6 +29,10 @@ export default function AdminInvites() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [revokeTarget, setRevokeTarget] = useState<Invite | null>(null);
+  const [revokeReason, setRevokeReason] = useState("");
+  const [revoking, setRevoking] = useState(false);
+  const [revokeError, setRevokeError] = useState("");
   const qrRef = useRef<HTMLDivElement>(null);
 
   const [search, setSearch] = useState("");
@@ -247,6 +250,7 @@ export default function AdminInvites() {
   }
 
   function getInviteStatus(invite: Invite) {
+    if (invite.revoked) return "Revoked";
     if (
       invite.expiresAt &&
       new Date(invite.expiresAt).getTime() <= Date.now()
@@ -278,6 +282,7 @@ export default function AdminInvites() {
   }
 
   function downloadQR() {
+    if (!createdInvite || createdInvite.revoked) return;
     const canvas = qrRef.current?.querySelector("canvas");
     if (!canvas) return;
 
@@ -287,6 +292,38 @@ export default function AdminInvites() {
     a.href = url;
     a.download = `invite-${createdInvite?.code}.png`;
     a.click();
+  }
+
+  function openRevoke(invite: Invite) {
+    setCreatedInvite(null);
+    setRevokeTarget(invite);
+    setRevokeReason("");
+    setRevokeError("");
+  }
+
+  async function confirmRevoke() {
+    if (!revokeTarget || revoking) return;
+    const id = revokeTarget.id;
+    setRevoking(true);
+    setRevokeError("");
+    try {
+      const result = await adminInvitesService.revoke(id, {
+        reason: revokeReason.trim() || undefined,
+      });
+      if (!result.success) throw new Error("Revocation failed");
+      setInvites(previous => previous.map(invite =>
+        invite.id === id
+          ? { ...invite, ...result.invite, revoked: true }
+          : invite
+      ));
+      setCreatedInvite(previous => previous?.id === id ? null : previous);
+      setRevokeTarget(null);
+      await loadInvites();
+    } catch (err: any) {
+      setRevokeError(err?.response?.data?.error || "Unable to revoke invitation. Refresh the list and try again.");
+    } finally {
+      setRevoking(false);
+    }
   }
 
   function getTimeRemaining(expiresAt?: string | null) {
@@ -594,6 +631,7 @@ export default function AdminInvites() {
           <option value="active">Active</option>
           <option value="used">Used</option>
           <option value="expired">Expired</option>
+          <option value="revoked">Revoked</option>
         </select>
       </div>
 
@@ -627,6 +665,8 @@ export default function AdminInvites() {
                     <button
                       type="button"
                       aria-label="Copy invite link"
+                      disabled={!!invite.revoked}
+                      className="disabled:opacity-30 disabled:cursor-not-allowed"
                       onClick={() =>
                         copyToClipboard(getInviteUrl(invite))
                       }
@@ -674,6 +714,14 @@ export default function AdminInvites() {
                     </div>
                   )}
 
+                  {invite.revoked && (
+                    <div className="text-xs text-red-400 space-y-1 break-all">
+                      <div>Revoked{invite.revokedAt ? `: ${new Date(invite.revokedAt).toLocaleString()}` : ""}</div>
+                      {invite.revokedById && <div>Revoked by: {invite.revokedById}</div>}
+                      {invite.revokeReason && <div>Reason: {invite.revokeReason}</div>}
+                    </div>
+                  )}
+
                   {/* ANALYTICS */}
                   <div className="flex flex-wrap gap-4 text-xs text-gray-400">
 
@@ -696,12 +744,25 @@ export default function AdminInvites() {
                     )}
                   </div>
 
-                  <button
-                    onClick={() => setCreatedInvite(invite)}
-                    className="text-xs text-gold hover:underline"
-                  >
-                    View QR Code
-                  </button>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <button
+                      type="button"
+                      disabled={!!invite.revoked}
+                      onClick={() => setCreatedInvite(invite)}
+                      className="text-xs text-gold hover:underline disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      View QR Code
+                    </button>
+                    {!invite.revoked && (
+                      <button
+                        type="button"
+                        onClick={() => openRevoke(invite)}
+                        className="text-xs text-red-400 border border-red-500/40 rounded-xl px-3 py-2 hover:bg-red-500/10"
+                      >
+                        Revoke Invite
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <span
@@ -719,8 +780,27 @@ export default function AdminInvites() {
         })}
       </div>
 
+      {/* REVOKE CONFIRMATION */}
+      {revokeTarget && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="revoke-title" className="bg-lynq-dark p-6 rounded-3xl border border-red-500/40 max-w-lg w-full space-y-4 max-h-[90vh] overflow-y-auto">
+            <h2 id="revoke-title" className="text-xl font-semibold text-red-400">Revoke Invite?</h2>
+            <p className="text-sm text-gray-300">This permanently disables this invitation link and QR code. Existing accounts, conversations and referral history will be preserved.</p>
+            <div className="text-sm font-mono break-all text-gold">{revokeTarget.code}</div>
+            <label htmlFor="revoke-reason" className="text-sm text-gray-300">Reason (optional)</label>
+            <textarea id="revoke-reason" value={revokeReason} onChange={e => setRevokeReason(e.target.value)} maxLength={500} rows={4} disabled={revoking} className="w-full bg-lynq-gray-2 p-3 rounded-xl border border-lynq-gray-3 outline-none focus:border-gold" />
+            <p className="text-xs text-gray-400">{revokeReason.length}/500</p>
+            {revokeError && <p role="alert" className="text-sm text-red-400">{revokeError}</p>}
+            <div className="flex gap-3">
+              <button type="button" disabled={revoking} onClick={() => setRevokeTarget(null)} className="flex-1 border border-lynq-gray-3 rounded-xl py-3 disabled:opacity-50">Cancel</button>
+              <button type="button" disabled={revoking} onClick={confirmRevoke} className="flex-1 bg-red-600 text-white rounded-xl py-3 font-semibold disabled:opacity-50">{revoking ? "Revoking..." : "Confirm Revoke"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* QR CODE MODAL */}
-      {createdInvite && (
+      {createdInvite && !createdInvite.revoked && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
 
           <div className="bg-lynq-dark p-6 md:p-10 rounded-3xl border border-gold max-w-lg w-full space-y-6 max-h-[90vh] overflow-y-auto">

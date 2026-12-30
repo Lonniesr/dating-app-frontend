@@ -203,8 +203,41 @@ const kickLive = Boolean(
   });
 
   const premiumInvites = (premiumInvitesQuery.data ?? []).filter(
-    (invite) => invite.premium === true && invite.redirectToInviter === true
+    (invite) =>
+      invite.premium === true &&
+      invite.redirectToInviter === true &&
+      !invite.revoked
   );
+
+  /* =========================
+     CLOSE REVOKED INVITE MODAL
+  ========================= */
+
+  useEffect(() => {
+    if (!newInvite || !newInvite.premium) return;
+
+    if (
+      !premiumInvitesQuery.isSuccess ||
+      premiumInvitesQuery.isFetching
+    ) {
+      return;
+    }
+
+    const stillAvailable = premiumInvitesQuery.data?.some(
+      (invite) =>
+        invite.id === newInvite.id &&
+        !invite.revoked
+    );
+
+    if (!stillAvailable) {
+      setNewInvite(null);
+    }
+  }, [
+    newInvite,
+    premiumInvitesQuery.data,
+    premiumInvitesQuery.isSuccess,
+    premiumInvitesQuery.isFetching,
+  ]);
 
   useEffect(() => {
     setNewInvite(null);

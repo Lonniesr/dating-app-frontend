@@ -20,6 +20,12 @@ export interface Invite {
   usedCount?: number;
   scanCount?: number;
   signupCount?: number;
+
+  // Admin revocation fields
+  revoked?: boolean;
+  revokedAt?: string | null;
+  revokedById?: string | null;
+  revokeReason?: string | null;
 }
 
 export interface CreateInvitePayload {
@@ -31,6 +37,16 @@ export interface CreateInvitePayload {
   maxUses?: number | null;
 }
 
+export interface RevokeInvitePayload {
+  reason?: string;
+}
+
+export interface RevokeInviteResponse {
+  success: boolean;
+  message: string;
+  invite: Invite | null;
+}
+
 export const adminInvitesService = {
   async list() {
     const res = await api.get("/api/admin/invites");
@@ -40,5 +56,17 @@ export const adminInvitesService = {
   async create(payload: CreateInvitePayload) {
     const res = await api.post("/api/admin/invites", payload);
     return res.data as Invite;
+  },
+
+  async revoke(
+    id: number,
+    payload: RevokeInvitePayload = {}
+  ): Promise<RevokeInviteResponse> {
+    const res = await api.patch(
+      `/api/admin/invites/${id}/revoke`,
+      payload
+    );
+
+    return res.data as RevokeInviteResponse;
   },
 };
